@@ -1,0 +1,296 @@
+#!/usr/bin/env bash
+# A whiptail menu over your favorite Agent Inbox Herdr workspaces across one or
+# more scan folders. Supports BOTH Herdr Desktop App (GUI) and Herdr TUI
+# (terminal). Portable across Linux and macOS (stock Bash 3.2 & BSD find).
+
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-launch"
+config="$config_dir/config.json"
+script_path=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")
+script_dir="$(dirname "$script_path")"
+addon_root="$(cd "$script_dir/.." && pwd -P)"
+launcher="$script_dir/herdr_project.py"
+init_py="$script_dir/inbox_init.py"
+
+command -v whiptail >/dev/null || { printf 'herdr-launch: whiptail is required (macOS: brew install newt)\n' >&2; exit 1; }
+command -v jq >/dev/null || { printf 'herdr-launch: jq is required\n' >&2; exit 1; }
+command -v python3 >/dev/null || { printf 'herdr-launch: python3 is required\n' >&2; exit 1; }
+if ! command -v herdr >/dev/null 2>&1 && ! command -v herdr-app >/dev/null 2>&1; then
+  printf 'herdr-launch: neither herdr-app (Desktop GUI) nor herdr (Terminal TUI) is installed.\n' >&2
+  exit 1
+fi
+[[ -f "$launcher" ]] || { printf 'herdr-launch: herdr_project.py not found at %s\n' "$launcher" >&2; exit 1; }
+
+if [[ ! -f "$config" ]]; then
+  default_root="${PROJECTS_ROOT:-$HOME/Documents/GitHub}"
+  mkdir -p "$config_dir" "$default_root"
+  jq -n --arg root "$default_root" \
+    '{projects_root: $root, projects_roots: [$root], favorites: [], resume_last: false, ui_mode: "ask"}' >"$config"
+fi
+
+tmp_mig=$(mktemp)
+jq 'if (.projects_roots | type) == "array" and (.projects_roots | length) > 0 then .
+    else .projects_roots = [(.projects_root // "")] end
+    | .projects_root = (.projects_root // .projects_roots[0])
+    | .ui_mode = (.ui_mode // "ask")' "$config" >"$tmp_mig" && mv "$tmp_mig" "$config"
+
+projects_root=$(jq -r '.projects_root' "$config")
+
+resolve_repo() {
+  local entry=$1 root
+  if [[ "$entry" = /* ]]; then
+    printf '%s' "$entry"
+    return 0
+  fi
+  while IFS= read -r root; do
+    [[ -n "$root" && -d "$root/$entry" ]] && { printf '%s' "$root/$entry"; return 0; }
+  done < <(jq -r '.projects_roots[]?' "$config")
+  printf '%s' "$projects_root/$entry"
+}
+
+state_of() {
+  local entry=$1 repo
+  repo=$(resolve_repo "$entry")
+  if [[ ! -d "$repo" ]]; then
+    printf 'MISSING'
+  else
+    python3 "$launcher" --status "$repo" 2>/dev/null || printf 'ready'
+  fi
+}
+
+ui_mode_label() {
+  local m
+  m=$(jq -r '.ui_mode // "ask"' "$config")
+  case "$m" in
+    app) printf 'Desktop App (GUI)' ;;
+    tui) printf 'Terminal TUI' ;;
+    *)   printf 'Ask on launch' ;;
+  esac
+}
+
+choose_ui_mode() {
+  local pick tmp
+  pick=$(whiptail --title 'Herdr Interface Mode' --notags \
+    --menu 'Choose how Agent Inbox opens workspaces:' 14 70 4 \
+    app 'Desktop App (GUI — rounded DevTools Glass cards, logo HUD, Kanban drawer)' \
+    tui 'Terminal TUI (runs inside Ghostty / kitty / SSH terminal)' \
+    ask 'Ask me each time I launch a workspace' 3>&1 1>&2 2>&3) || return 0
+  tmp=$(mktemp)
+  jq --arg u "$pick" '.ui_mode = $u' "$config" >"$tmp" && mv "$tmp" "$config"
+}
+
+resolve_launch_ui() {
+  local m has_app=0 has_tui=0 pick tmp
+  command -v herdr-app >/dev/null 2>&1 && has_app=1
+  command -v herdr >/dev/null 2>&1 && has_tui=1
+  m=$(jq -r '.ui_mode // "ask"' "$config")
+
+  if [[ "$m" == "app" && "$has_app" -eq 1 ]]; then printf 'app'; return 0; fi
+  if [[ "$m" == "tui" && "$has_tui" -eq 1 ]]; then printf 'tui'; return 0; fi
+  if [[ "$has_app" -eq 1 && "$has_tui" -eq 0 ]]; then printf 'app'; return 0; fi
+  if [[ "$has_tui" -eq 1 && "$has_app" -eq 0 ]]; then printf 'tui'; return 0; fi
+
+  pick=$(whiptail --title 'Choose Herdr Interface' --notags \
+    --menu 'Open this workspace in the full GUI Desktop App or Terminal TUI?' 15 72 5 \
+    app_once 'Desktop App (GUI) — this launch' \
+    tui_once 'Terminal TUI      — this launch' \
+    app_save 'Desktop App (GUI) — always use by default' \
+    tui_save 'Terminal TUI      — always use by default' 3>&1 1>&2 2>&3) || return 1
+
+  case "$pick" in
+    app_save)
+      tmp=$(mktemp); jq '.ui_mode = "app"' "$config" >"$tmp" && mv "$tmp" "$config"
+      printf 'app' ;;
+    tui_save)
+      tmp=$(mktemp); jq '.ui_mode = "tui"' "$config" >"$tmp" && mv "$tmp" "$config"
+      printf 'tui' ;;
+    tui_once) printf 'tui' ;;
+    *)        printf 'app' ;;
+  esac
+}
+
+manage_scan_folders() {
+  while true; do
+    local -a roots=() m_args=()
+    local r choice new_dir
+    while IFS= read -r r; do
+      [[ -n "$r" ]] && roots+=("$r")
+    done < <(jq -r '.projects_roots[]?' "$config")
+
+    for r in "${roots[@]}"; do
+      m_args+=("$r" "Remove: $r")
+    done
+    m_args+=("__add__" "＋ Add a scan folder...")
+    m_args+=("__back__" "Back")
+
+    choice=$(whiptail --title 'Manage project scan folders' --notags \
+      --menu 'Configure directories scanned for Git repositories' 20 70 12 \
+      "${m_args[@]}" 3>&1 1>&2 2>&3) || return 0
+
+    case "$choice" in
+      __back__) return 0 ;;
+      __add__)
+        new_dir=$(whiptail --title 'Add scan folder' \
+          --inputbox 'Enter full folder path to scan for Git repositories:' 10 68 "$HOME/" \
+          3>&1 1>&2 2>&3) || continue
+        new_dir="${new_dir/#\~/$HOME}"
+        if [[ -n "$new_dir" && -d "$new_dir" ]]; then
+          new_dir=$(cd "$new_dir" && pwd -P)
+          local tmp
+          tmp=$(mktemp)
+          jq --arg d "$new_dir" \
+            'if (.projects_roots | index($d)) then . else .projects_roots += [$d] end
+             | .projects_root = .projects_roots[0]' "$config" >"$tmp" && mv "$tmp" "$config"
+          projects_root=$(jq -r '.projects_root' "$config")
+        elif [[ -n "$new_dir" ]]; then
+          whiptail --msgbox "Folder does not exist: $new_dir" 8 60 || true
+        fi
+        ;;
+      *)
+        if (( ${#roots[@]} <= 1 )); then
+          whiptail --msgbox "Keep at least one scan folder (add another before removing the last one)." 8 64 || true
+          continue
+        fi
+        local tmp
+        tmp=$(mktemp)
+        jq --arg d "$choice" \
+          '.projects_roots = (.projects_roots | map(select(. != $d)))
+           | .projects_root = .projects_roots[0]' "$config" >"$tmp" && mv "$tmp" "$config"
+        projects_root=$(jq -r '.projects_root' "$config")
+        ;;
+    esac
+  done
+}
+
+browse_favorites() {
+  local -a check_args=() fav=()
+  local selected root dotgit gitdir key
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && fav+=("$f")
+  done < <(jq -r '.favorites[]?' "$config")
+
+  while IFS= read -r root; do
+    [[ -n "$root" && -d "$root" ]] || continue
+    while IFS= read -r dotgit; do
+      [[ -n "$dotgit" ]] || continue
+      gitdir=$(dirname "$dotgit")
+      if [[ "$root" == "$projects_root" ]]; then
+        key=${gitdir#"$projects_root/"}
+      else
+        key=$gitdir
+      fi
+      if printf '%s\n' "${fav[@]:-}" | grep -qxF "$key"; then selected=ON; else selected=OFF; fi
+      check_args+=("$key" "$(state_of "$key")" "$selected")
+    done < <(find "$root" -maxdepth 4 -type d -name .git -not -path '*/node_modules/*' -prune 2>/dev/null | sort -u)
+  done < <(jq -r '.projects_roots[]?' "$config")
+
+  if (( ${#check_args[@]} == 0 )); then
+    whiptail --msgbox "No git repositories found in configured scan folders.\nUse 'Manage scan folders' to add a folder." 9 64 || true
+    return 0
+  fi
+
+  local result line
+  result=$(whiptail --title 'Browse & add favorites' --separate-output \
+    --checklist "Space toggles, Enter saves" 24 74 16 \
+    "${check_args[@]}" 3>&1 1>&2 2>&3) || return 0
+
+  local -a sel=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && sel+=("$line")
+  done <<<"$result"
+  local favs_json tmp
+  if (( ${#sel[@]} )); then
+    favs_json=$(printf '%s\n' "${sel[@]}" | jq -R . | jq -s .)
+  else
+    favs_json='[]'
+  fi
+  tmp=$(mktemp)
+  jq --argjson f "$favs_json" '.favorites = $f' "$config" >"$tmp" && mv "$tmp" "$config"
+  return 0
+}
+
+launch_workspace() {
+  local repo=$1 target_ui
+  local -a flags=()
+  if [[ ! -f "$repo/.agent-inbox/AGENTS.md" && -f "$init_py" ]] && command -v python3 >/dev/null 2>&1; then
+    if whiptail --title "Setup Agent Inbox" --yesno \
+      "$(basename "$repo") has no .agent-inbox/AGENTS.md yet.\n\nRun the interactive setup wizard now to configure lanes, policies, and coding agents?" 11 64; then
+      clear
+      python3 "$init_py" "$repo"
+    fi
+  fi
+  target_ui=$(resolve_launch_ui) || return 0
+  [[ "$(jq -r '.resume_last // false' "$config")" == true ]] && flags+=(--resume)
+  if [[ "$target_ui" == "app" ]]; then
+    python3 "$launcher" --ui app "$repo" "${flags[@]}"
+    return 0
+  fi
+  printf '\033]2;agent-inbox — %s\007' "$(basename "$repo")"
+  exec python3 "$launcher" --ui tui "$repo" "${flags[@]}"
+}
+
+act_on() {
+  local entry=$1 repo st
+  repo=$(resolve_repo "$entry")
+  if [[ ! -d "$repo" ]]; then
+    whiptail --msgbox "$entry no longer exists at $repo.\nRemove it via Browse & add favorites." 9 60 || true
+    return 0
+  fi
+  st=$(state_of "$entry")
+  if [[ "$st" == running* ]]; then
+    local action
+    action=$(whiptail --title "$entry ($st)" --notags \
+      --menu 'Workspace is live' 12 54 3 \
+      attach 'Focus / attach workspace' \
+      stop   'Stop workspace & dispatcher' \
+      back   'Back' 3>&1 1>&2 2>&3) || return 0
+    case "$action" in
+      attach) launch_workspace "$repo" ;;
+      stop)
+        if python3 "$launcher" --stop "$repo" >/dev/null 2>&1; then
+          whiptail --msgbox "Stopped $(basename "$repo")" 8 50 || true
+        else
+          whiptail --msgbox "Failed to stop $(basename "$repo")" 8 50 || true
+        fi ;;
+      *) return 0 ;;
+    esac
+  else
+    launch_workspace "$repo"
+  fi
+  return 0
+}
+
+while true; do
+  favorites=()
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && favorites+=("$f")
+  done < <(jq -r '.favorites[]?' "$config")
+
+  menu_args=()
+  for name in "${favorites[@]:-}"; do
+    [[ -n "$name" ]] || continue
+    menu_args+=("$name" "$(printf '%-30s %s' "$name" "$(state_of "$name")")")
+  done
+  if [[ "$(jq -r '.resume_last // false' "$config")" == true ]]; then box='[x]'; else box='[ ]'; fi
+  menu_args+=('__browse__' '＋ Browse & add favorites...')
+  menu_args+=('__folders__' '⚙ Manage scan folders...')
+  menu_args+=('__uimode__' "🖥 Interface: $(ui_mode_label)")
+  menu_args+=('__resume__' "$box Resume a prior session on launch")
+
+  choice=$(whiptail --title 'Agent Inbox — Herdr Launcher' --notags \
+    --menu 'Pick a project' 23 70 15 \
+    "${menu_args[@]}" 3>&1 1>&2 2>&3) || exit 0
+
+  case "$choice" in
+    __resume__)
+      tmp=$(mktemp)
+      jq '.resume_last = ((.resume_last // false) | not)' "$config" >"$tmp" && mv "$tmp" "$config"
+      ;;
+    __uimode__)  choose_ui_mode || true ;;
+    __browse__)  browse_favorites || true ;;
+    __folders__) manage_scan_folders || true ;;
+    *)           act_on "$choice" || true ;;
+  esac
+done

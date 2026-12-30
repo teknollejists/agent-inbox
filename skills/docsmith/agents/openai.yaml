@@ -1,0 +1,6 @@
+interface:
+  display_name: "Docsmith"
+  short_description: "Evidence-backed product documentation engineering"
+  default_prompt: "Use $docsmith to design and verify customer-ready documentation for this product."
+policy:
+  allow_implicit_invocation: true

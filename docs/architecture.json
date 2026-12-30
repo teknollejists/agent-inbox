@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "agent-inbox Multi-Agent Coordination Architecture",
+    "output": "docs/architecture.html",
+    "animation": "trace",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "base-mode",
+        "label": "Base mode (no herdr)",
+        "focus": ["init", "board", "policies", "lead", "workers"],
+        "note": "Standalone file-based task board, policies, and worktree ownership — zero multiplexer required."
+      },
+      {
+        "id": "herdr-dispatch",
+        "label": "Herdr event dispatch",
+        "focus": ["lead", "notify", "events", "guard", "dispatch", "workers"],
+        "note": "Events write only to the primary checkout inbox, honor SUSPENDED-RECIPIENTS holds, and deliver when panes are idle."
+      },
+      {
+        "id": "operator-tools",
+        "label": "Launcher & fleet ops",
+        "focus": ["launcher", "project", "check", "prune", "doctor"],
+        "note": "One desktop TUI launches workspaces, while read-only fleet status, pruning, and doctor checks keep everything healthy."
+      }
+    ]
+  },
+  "components": [
+    { "id": "launcher", "type": "frontend", "label": "Herdr Launcher", "sublabel": "herdr-launch TUI", "pos": [40, 120], "size": [145, 62] },
+    { "id": "init", "type": "frontend", "label": "Setup Wizard", "sublabel": "agent-inbox-init", "pos": [40, 280], "size": [145, 62] },
+    { "id": "check", "type": "external", "label": "Fleet Status", "sublabel": "check-repos", "pos": [40, 440], "size": [145, 62] },
+
+    { "id": "project", "type": "cloud", "label": "Workspace Mgr", "sublabel": "herdr-project", "pos": [265, 120], "size": [145, 62] },
+    { "id": "board", "type": "database", "label": "Task Board", "sublabel": "tasks/ · done/ · STATUS", "pos": [265, 280], "size": [155, 62] },
+    { "id": "policies", "type": "security", "label": "Policy Templates", "sublabel": "TESTING · WORKTREE · LAB", "pos": [265, 440], "size": [160, 62] },
+
+    { "id": "notify", "type": "backend", "label": "Notifier", "sublabel": "agent-inbox-notify", "pos": [500, 120], "size": [150, 62] },
+    { "id": "events", "type": "messagebus", "label": "Event Mailbox", "sublabel": "events/pending/", "pos": [500, 280], "size": [150, 62] },
+    { "id": "guard", "type": "security", "label": "Hold Guard", "sublabel": "SUSPENDED-RECIPIENTS", "pos": [500, 440], "size": [165, 62], "tag": "fail-closed" },
+
+    { "id": "dispatch", "type": "backend", "label": "Dispatcher", "sublabel": "herdr-inbox-dispatch", "pos": [765, 280], "size": [155, 62] },
+    { "id": "prune", "type": "backend", "label": "Housekeeping", "sublabel": "herdr-inbox-prune", "pos": [765, 440], "size": [150, 62] },
+    { "id": "doctor", "type": "external", "label": "Health Check", "sublabel": "agent-inbox-doctor", "pos": [765, 120], "size": [150, 62] },
+
+    { "id": "lead", "type": "backend", "label": "Lead / Overseer", "sublabel": "codex · reviews · merges", "pos": [1010, 200], "size": [155, 62] },
+    { "id": "workers", "type": "backend", "label": "Worker Lanes", "sublabel": "isolated .worktrees/", "pos": [1010, 360], "size": [155, 62] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Primary Checkout (.agent-inbox/) — Single Source of Truth", "wraps": ["board", "policies", "events", "guard"] },
+    { "kind": "security-group", "label": "Optional Herdr Mode (--mode herdr | launcher)", "wraps": ["project", "notify", "dispatch", "prune"] }
+  ],
+  "connections": [
+    { "id": "launcher-to-project", "from": "launcher", "to": "project", "label": "open workspace", "variant": "emphasis" },
+    { "id": "init-to-board", "from": "init", "to": "board", "label": "scaffold", "variant": "emphasis" },
+    { "id": "init-to-policies", "from": "init", "to": "policies", "label": "render", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "via": [[112.5, 396], [345, 396]] },
+    { "id": "project-to-board", "from": "project", "to": "board", "label": "parse lanes", "fromSide": "bottom", "toSide": "top" },
+    { "id": "notify-to-events", "from": "notify", "to": "events", "label": "write event", "variant": "emphasis", "fromSide": "bottom", "toSide": "top", "labelDy": 54 },
+    { "id": "notify-to-guard", "from": "notify", "to": "guard", "label": "check hold", "variant": "security", "fromSide": "left", "toSide": "left", "via": [[462, 151], [462, 471]] },
+    { "id": "events-to-dispatch", "from": "events", "to": "dispatch", "label": "poll pending", "variant": "emphasis" },
+    { "id": "prune-to-events", "from": "prune", "to": "events", "label": "archive stale", "variant": "dashed" },
+    { "id": "dispatch-to-lead", "from": "dispatch", "to": "lead", "label": "review-ready" },
+    { "id": "dispatch-to-workers", "from": "dispatch", "to": "workers", "label": "card-assigned", "variant": "emphasis" },
+    { "id": "doctor-to-dispatch", "from": "doctor", "to": "dispatch", "label": "verify", "variant": "dashed", "fromSide": "bottom", "toSide": "top" },
+    { "id": "check-to-policies", "from": "check", "to": "policies", "label": "read-only" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Progressive Opt-In",
+      "items": [
+        "mode=base: task board + policies only, zero multiplexer needed",
+        "mode=herdr: adds event dispatcher, holds, and pane scripts",
+        "mode=launcher: registers repos in the desktop TUI shortcut"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Hard Guarantees",
+      "items": [
+        "Primary checkout .agent-inbox/ is always authoritative",
+        "SUSPENDED-RECIPIENTS blocks unwanted paid-agent wakeups",
+        "Auto /new on new card, /compact at >=60% ctx, idle retry Enter"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Anti-Rules Baked In",
+      "items": [
+        "No ticket/card IDs in new source or test filenames",
+        "No blind pkill -f or guessing prior state from memory",
+        "Zero project leaks enforced by tests/no-project-leaks.test.sh"
+      ]
+    }
+  ]
+}

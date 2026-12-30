@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "assessment_id": "example-discovery-assessment",
+  "phase": "discover",
+  "assessed_at": "2030-01-02T03:04:05Z",
+  "scope": [
+    "Evidence and workflow readiness for the bounded guide"
+  ],
+  "reviewers": [
+    "technical-reviewer"
+  ],
+  "findings": [
+    {
+      "severity": "high",
+      "finding": "Recovery observability is not established.",
+      "evidence": "The evidence pack contains no verified recovery-state source.",
+      "disposition": "Keep the publication boundary narrow and resolve the linked gap before writing recovery claims."
+    }
+  ],
+  "blockers": [
+    "No approved recovery-state evidence"
+  ],
+  "next_boundary": "Resolve or explicitly defer the recovery gap before drafting."
+}

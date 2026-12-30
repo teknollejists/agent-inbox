@@ -1,0 +1,7 @@
+# Operator Hold List (one agent ID per line)
+#
+# Any recipient listed on its own uncommented line below will NOT receive
+# new events from agent-inbox-notify. Remove the line to resume dispatch.
+#
+# Example:
+# frontend

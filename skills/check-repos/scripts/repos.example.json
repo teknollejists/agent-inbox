@@ -1,0 +1,14 @@
+[
+  {
+    "name": "my-app",
+    "path": "/path/to/my-app",
+    "session": "codex-my-app",
+    "enabled": true
+  },
+  {
+    "name": "my-library",
+    "path": "/path/to/my-library",
+    "session": "codex-my-library",
+    "enabled": false
+  }
+]

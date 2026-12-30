@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+script_path=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")
+exec python3 "$(dirname "$script_path")/inbox_prune.py" "$@"

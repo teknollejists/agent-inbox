@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Agent Inbox HUD",
+  "palette": [
+    {
+      "title": "Toggle Inbox Board Drawer",
+      "command": "layout.toggle",
+      "args": { "id": "panel" },
+      "words": "agent inbox kanban cards events board"
+    }
+  ]
+}

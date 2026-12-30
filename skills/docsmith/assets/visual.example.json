@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "visual_id": "applied-state",
+  "artifact_ids": [
+    "apply-setting-guide"
+  ],
+  "section": "Verify the outcome",
+  "reader_question": "How can I tell that the reviewed value is active?",
+  "workflow_step": "After saving the reviewed setting",
+  "required_state": "The setting is applied and its revision is visible.",
+  "focal_content": "Applied status and revision value",
+  "capture": {
+    "role": "operator",
+    "product_version": "1.2.3",
+    "viewport": "1440x1000",
+    "theme": "light",
+    "locale": "en-US",
+    "seed_data": "Fictional reviewed setting with publishable values"
+  },
+  "annotation_needed": true,
+  "caption_intent": "Explain that the applied state confirms activation and the revision supports audit correlation.",
+  "alt_text_intent": "Describe the applied status and visible revision without repeating decorative interface details.",
+  "sensitivity_risks": [],
+  "revalidation_triggers": [
+    "Status label changes",
+    "Revision presentation changes",
+    "Supported theme changes"
+  ],
+  "source_path": null,
+  "derivative_paths": [],
+  "status": "planned"
+}

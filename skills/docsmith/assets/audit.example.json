@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "audit_id": "example-documentation-audit",
+  "captured_at": "2030-01-02T03:04:05Z",
+  "scope": [
+    "One existing configuration guide and its reader path"
+  ],
+  "sampled_artifacts": [
+    "docs/existing-guide.md"
+  ],
+  "reader_jobs": [
+    {
+      "job": "Apply and verify one reviewed setting",
+      "audience": "operator",
+      "existing_artifacts": [
+        "docs/existing-guide.md"
+      ],
+      "disposition": "Preserve the scenario and revise the missing recovery path."
+    }
+  ],
+  "findings": [
+    {
+      "id": "finding-recovery",
+      "severity": "high",
+      "affected_readers": [
+        "operator"
+      ],
+      "affected_artifacts": [
+        "docs/existing-guide.md"
+      ],
+      "evidence": [
+        "The sampled procedure has no restoration step after a failed verification."
+      ],
+      "finding": "The guide does not provide a safe recovery path.",
+      "disposition": "revise"
+    }
+  ],
+  "preserved_material": [
+    "The existing scenario and sample values remain coherent."
+  ],
+  "gap_ids": [
+    "gap-recovery-observability"
+  ]
+}

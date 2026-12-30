@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "product": {
+    "name": "Example Product",
+    "repository_root": "."
+  },
+  "documentation": {
+    "source_roots": [
+      "docs"
+    ],
+    "output_root": "docs",
+    "audiences": [
+      "operator"
+    ],
+    "terminology_file": "docs/terminology.md",
+    "reference_materials": [
+      {
+        "location": "references/exemplary-guide.pdf",
+        "artifact_class": "administrator-manual",
+        "informs": [
+          "information-architecture",
+          "visual-direction"
+        ],
+        "notes": "User-supplied example for structure and teaching quality; not product evidence."
+      }
+    ]
+  },
+  "evidence": {
+    "source_roots": [
+      "src"
+    ],
+    "api_specs": [
+      "api/openapi.json"
+    ],
+    "test_roots": [
+      "tests"
+    ]
+  },
+  "browser": {
+    "base_url": "http://127.0.0.1:8080",
+    "roles": [
+      "operator"
+    ],
+    "workflow_roots": [
+      "settings"
+    ]
+  },
+  "publishing": {
+    "formats": [
+      "markdown",
+      "pdf"
+    ],
+    "commands": []
+  },
+  "verification": {
+    "commands": []
+  }
+}

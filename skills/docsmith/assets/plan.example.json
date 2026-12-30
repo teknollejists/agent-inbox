@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "artifact_id": "apply-setting-guide",
+  "artifact_class": "cookbook",
+  "primary_audience": "operator",
+  "reader_job": "Apply and verify one reviewed setting in a supported environment.",
+  "prerequisite_knowledge": [
+    "Basic account administration"
+  ],
+  "scope": [
+    "Apply, verify, and roll back one setting"
+  ],
+  "out_of_scope": [
+    "Production migration",
+    "Bulk automation"
+  ],
+  "evidence_packs": [
+    "example-feature"
+  ],
+  "required_claim_ids": [
+    "claim-save-setting",
+    "claim-denied-setting"
+  ],
+  "benchmark_pattern_ids": [
+    "pattern-preflight"
+  ],
+  "reference_materials": [
+    "references/exemplary-guide.pdf"
+  ],
+  "visuals": [
+    "applied-state"
+  ],
+  "verification": {
+    "mode": "procedure",
+    "clean_environment": true,
+    "positive_check": "The applied state and new revision are visible.",
+    "negative_check": "An identity without the required role is denied.",
+    "controlled_failure": "Submit an invalid value, follow the documented correction, and then apply the reviewed value."
+  }
+}

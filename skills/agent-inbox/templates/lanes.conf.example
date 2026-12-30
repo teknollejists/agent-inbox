@@ -1,0 +1,12 @@
+# lanes.conf — the ONLY project-specific wiring the scripts read. Map each lane's ID PREFIX to
+# its gate (the suffix of scripts/verify-<gate>.sh, or '-' for no gate). Owners are labelled at
+# task-creation time (the card's prefix), never hardcoded in scripts.
+#
+# <ID-PREFIX>  <gate>
+# SRV          server        # -> scripts/verify-server.sh
+# WEB          web           # -> scripts/verify-web.sh
+# INFRA        -             # no automated gate (manual/verify in the card)
+#
+# The pseudo-lane ANY is the SHARED POOL: any worker may claim ANY-### cards (next-ready always
+# surfaces them). Keep it mapped to a gate that always runs (e.g. all).
+ANY            all

@@ -1,0 +1,22 @@
+# herdr.routes — inbox event delivery routing for this repo's Herdr workspace.
+#
+# The dispatcher delivers each inbox event to a Herdr agent (pane). By default
+# it uses NAME EQUALITY: an event "To: X" goes to the agent named X, where the
+# agent name is the `Agent id` from AGENTS.md. So if your events address agents
+# by their id, you need no routes here at all.
+#
+# Add a line ONLY for a recipient whose name is NOT an agent id — a role like
+# "overseer", or a vendor name like "omp" / "cursor-ide" that your events use in
+# their `To:` field. One mapping per line (# starts a comment):
+#
+#   <recipient-as-written-in-To> = <herdr-agent-name (an AGENTS.md id)>
+#
+# Example (an overseer + an OMP worker "edge" + a Cursor worker "ui"):
+#   overseer   = cp
+#   omp        = edge
+#   cursor-ide = ui
+#
+# Overseer: fill this in. List the distinct recipients your events use —
+#   grep -rh '^- To:' .agent-inbox/events .agent-inbox/done | sort -u
+# then map each one to the Herdr agent (AGENTS.md id) that should receive it.
+# Recipients that already equal an agent id need no line.

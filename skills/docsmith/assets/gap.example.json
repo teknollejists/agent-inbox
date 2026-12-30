@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "gap_id": "gap-recovery-observability",
+  "status": "open",
+  "affected_readers": [
+    "operator"
+  ],
+  "affected_tasks": [
+    "Recover after a failed setting application"
+  ],
+  "stopping_point": "The reader cannot prove that the previous value is active after restoration.",
+  "missing_capability": "A supported observable recovery-state signal.",
+  "supported_workaround": null,
+  "workaround_risk": "An internal inspection could expose implementation details and still would not provide a supported customer check.",
+  "recommendation": "Expose a supported state and revision check after restoration.",
+  "publishable_boundary": "Document application and denial checks, but do not claim verified recovery.",
+  "evidence_source_ids": [
+    "src-observation-1"
+  ],
+  "owner": null,
+  "resolution_evidence": []
+}

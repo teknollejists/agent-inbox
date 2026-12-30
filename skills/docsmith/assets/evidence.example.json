@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "feature_id": "example-feature",
+  "captured_at": "2030-01-02T03:04:05Z",
+  "product_version": "1.2.3",
+  "sources": [
+    {
+      "id": "src-observation-1",
+      "kind": "observed-ui",
+      "location": "docs/evidence/example-state.png",
+      "locator": "settings panel",
+      "observed": "The save action reports an applied state and a revision value."
+    },
+    {
+      "id": "src-test-1",
+      "kind": "test",
+      "location": "tests/settings_test.py",
+      "locator": "test_unauthorized_update",
+      "observed": "An identity without the required role cannot update the setting."
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-save-setting",
+      "text": "An authorized operator can apply the reviewed setting.",
+      "status": "verified",
+      "source_ids": [
+        "src-observation-1"
+      ]
+    },
+    {
+      "id": "claim-denied-setting",
+      "text": "An identity without the required role is denied.",
+      "status": "verified",
+      "source_ids": [
+        "src-test-1"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "workflow-apply-setting",
+      "role": "operator",
+      "preconditions": [
+        "A supported test environment is available.",
+        "The operator has the declared role."
+      ],
+      "steps": [
+        "Open the settings panel.",
+        "Review and save the setting."
+      ],
+      "positive_check": "The applied state and new revision are visible.",
+      "negative_check": "An identity without the required role is denied.",
+      "rollback": "Restore the previously recorded value and confirm a new applied revision.",
+      "verification": {
+        "status": "live-verified",
+        "source_ids": [
+          "src-observation-1",
+          "src-test-1"
+        ],
+        "boundary": "Verified in the declared supported test environment for version 1.2.3."
+      }
+    }
+  ],
+  "gaps": []
+}

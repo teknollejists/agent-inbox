@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "example-documentation-benchmark",
+  "captured_at": "2030-01-02T03:04:05Z",
+  "purpose": "Define checkable quality patterns for one bounded guide.",
+  "target_artifact_classes": [
+    "cookbook",
+    "procedure"
+  ],
+  "references": [
+    {
+      "id": "ref-guide-1",
+      "location": "references/exemplary-guide.pdf",
+      "source_owner": "Example Publisher",
+      "title": "Exemplary Operations Guide",
+      "revision": "2030 edition",
+      "artifact_class": "procedure",
+      "audience": "operator",
+      "informs": [
+        "task-sequencing",
+        "visual-direction"
+      ],
+      "sampling_method": "Inspected the opening, contents, one procedure, troubleshooting, visuals, and closing handoff."
+    }
+  ],
+  "citations": [
+    {
+      "id": "cite-prerequisites-1",
+      "reference_id": "ref-guide-1",
+      "locator": "page 12, Before you begin",
+      "observation": "Permissions and starting state appear before the first consequential action."
+    }
+  ],
+  "adopted_patterns": [
+    {
+      "id": "pattern-preflight",
+      "pattern": "Place a task-specific preflight before consequential action.",
+      "citation_ids": [
+        "cite-prerequisites-1"
+      ],
+      "reader_benefit": "The reader discovers blocking inputs before changing state.",
+      "adaptation_rule": "Derive every prerequisite from target-project evidence.",
+      "acceptance_check": "An independent reader begins without obtaining an undocumented input."
+    }
+  ],
+  "rejected_patterns": [
+    {
+      "pattern": "Copy the reference publication's page composition.",
+      "reason": "Visual identity and layout remain original to the target project."
+    }
+  ]
+}

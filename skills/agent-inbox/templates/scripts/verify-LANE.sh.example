@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# verify-<LANE>.sh — ONE lane's gate. Copy to verify-<lane>.sh per lane in lanes.conf and make
+# it build+test that lane's code. Exit non-zero on failure. verify.sh dispatches to these.
+# Examples:
+#   Go server : cd server && go build ./... && go vet ./... && go test ./internal/...
+#   Node web  : cd web && npm ci && npm run build && npm test
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 1   # -> repo root
+echo "TODO: run this lane's build+test here"; exit 1
