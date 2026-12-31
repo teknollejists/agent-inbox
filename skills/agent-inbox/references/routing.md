@@ -39,6 +39,12 @@ share the local routing ledger.
    }
    ```
 
+   For projects using a frontier overseer with **all-local OMP workers**, omit
+   `"frontier"` on the lane (`{"local": "qwen", "roots": ["src/ui", "tests/ui"]}`).
+   Every `Owner: auto` card then routes to `qwen` while keeping Graphify AST
+   neighbors, the ThinkingCap pre-brief, compact 6k packets, RTK log filtering,
+   duplicate-inspect tracking, and stall stops.
+
 4. Use a normal card with three additional routing choices in its header.
    For example, `.agent-inbox/tasks/UI-142-pagination.md` could contain:
 
@@ -70,13 +76,21 @@ share the local routing ledger.
 agent-inbox-route --ready
 agent-inbox-route UI-142 --prepare
 agent-inbox-route UI-142 --send
+agent-inbox-route --set-mode local
+agent-inbox-route --set-mode hybrid
 ```
 
 The first command lists candidates without inference. The second previews
 a local brief. It updates derived caches and costs one local request.
 The third prepares fresh context, binds the owner in the card and writes the
 event. For a one-pass batch use `agent-inbox-route --ready --send` instead,
-after reviewing eligible work. Revisions precede fresh cards, then priority
+after reviewing eligible work. When a paid frontier worker runs out of quota,
+run `agent-inbox-route --set-mode local` (or set `local_only=yes` in
+`.agent-inbox/config` / `AGENT_INBOX_LOCAL_ONLY=1`) to route all `Owner: auto`
+cards to your local worker without losing saved `"frontier"` lane definitions;
+add the frontier worker to `SUSPENDED-RECIPIENTS` (or set `Active: no` in
+`AGENTS.md`) while paused, then run `agent-inbox-route --set-mode hybrid` when
+quota resets. Revisions precede fresh cards, then priority
 and ID. Busy workers and conflicting files are skipped. A preview does not
 reserve capacity. Invoke a new pass when work becomes ready.
 
@@ -143,3 +157,45 @@ commits the bound owner with the card. Review remains independent.
 To opt out, finish active assignments first and remove the prefix from
 `router.json`. Leave the empty lanes object or remove the file. Keep ordinary
 owner IDs on remaining non-routed cards.
+
+## Configuration and environment reference
+
+### `.agent-inbox/router.json` keys
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `overseer` | *(required)* | Canonical lane ID of the reviewing overseer (for example `"lead"`). |
+| `lanes.<PREFIX>.local` | *(required)* | Canonical lane ID of the offline local `omp-thinkingcap` worker. |
+| `lanes.<PREFIX>.frontier` | `null` | Optional canonical lane ID of the frontier worker (`codex`, `cursor`, `claude`). Omit for all-local lanes. |
+| `lanes.<PREFIX>.roots` | *(required)* | Non-empty list of repo-relative directories owned by `<PREFIX>` (no trailing slash). |
+| `lanes.<PREFIX>.filter` | `""` | Optional RTK filter profile (for example `"pytest"`) applied to completed failed gate logs. |
+| `local_only` | `false` | Route 100% of `Owner: auto` cards to `local` while keeping saved `frontier` definitions (`agent-inbox-route --set-mode local\|hybrid`). Can also be set per lane. |
+| `local_model` | `"thinkingcap-qwen4-35b-a3b"` | Model alias queried on the local OpenAI-compatible `/v1` server and passed to `omp-thinkingcap`. |
+| `local_port` | `8080` | Loopback port on `127.0.0.1` for local pre-briefs and failure triage (for example `8000` for `vLLM`). |
+| `implementation_style` | `"ponytail"` | Prints minimal-diff, reuse-first worker instructions on `agent-inbox-run start` (`"ponytail"` or `"standard"`). |
+| `worker_verbosity` | `"concise"` | Instructs workers to report only the outcome, verification evidence, and active blockers (`"concise"` or `"normal"`). |
+| `command_compression` | `"rtk"` | Filters failed gate logs through `rtk pipe -f <filter>` when installed (`"rtk"` or `"off"`). |
+| `duplicate_detection` | `true` | Suppresses repeated unchanged 60-line reads in `agent-inbox-run inspect` unless `--force` is passed. |
+| `stuck_detection` | `true` | Emits `decision-required` after 2 identical or 3 total gate failures, blocks a 3rd review revision on the same worker, and warns at 15 inspections without an edit. |
+| `graphify` | `true` | Refreshes `.git/inbox-run/graph/` and includes up to 18 AST neighbor edges (`<=1,800` chars) in pre-briefs when `graphify` is on `PATH`. |
+
+### `.agent-inbox/config` and environment overrides
+
+| Setting / Variable | Default | Effect |
+| --- | --- | --- |
+| `economy_workers=<id,...>` | unset | Enables `agent-inbox-run` prompts in `herdr-inbox-dispatch` for non-routed lanes. Routed prefixes enable it automatically. |
+| `economy_local=yes` | `no` | Appends `--local` to printed `agent-inbox-run finish` instructions so failed gate logs >4 KB get local ThinkingCap triage. |
+| `local_only=yes` / `AGENT_INBOX_LOCAL_ONLY=1` | unset | Forces local-only routing across configured `router.json` lanes without modifying `router.json`. |
+| `local_model=` / `AGENT_INBOX_LOCAL_MODEL` | `thinkingcap-qwen4-35b-a3b` | Overrides the local model ID (environment variable takes highest precedence). |
+| `local_port=` / `AGENT_INBOX_LOCAL_PORT` | `8080` | Overrides the loopback port on `127.0.0.1` (`1..65535`; host is always `127.0.0.1`). |
+| `HERDR_AGENT_INBOX_EVENTS=1` | unset | Required guard enabling `agent-inbox-notify`, `agent-inbox-route --send`, and `agent-inbox-run finish --to`. |
+| `HERDR_INBOX_RESET_EXEMPT` | `overseer,root,lead` | Comma- or space-separated lane IDs exempt from automatic `/new` and `/compact` in `herdr-inbox-dispatch`. |
+| `HERDR_INBOX_COMPACT_PCT` | `60` | Context usage percentage triggering `/compact` before delivering `changes-requested` or `work-request`. |
+
+### Local ledger layout (`.git/inbox-run/`)
+
+All derived runtime state lives inside the primary checkout's Git directory (`.git/inbox-run/`) so generated caches and logs never dirty the working tree:
+- `usage.jsonl`: append-only JSONL ledger recording `route`, `start` (`full_chars` vs `packet_chars`), `inspect`, `gate`, `local`, `compression`, `stall`, `handback`, `diagnosis`, and `provider` entries.
+- `board.lock/`: atomic directory lock protecting `route --send`, `start`, and `finish` commit/card mutations.
+- `<CARD>-*.log`: full raw gate logs preserved untouched even when RTK or local triage prints a short excerpt.
+- `graph/`: tracked-source mirror, `manifest.json`, and `graphify-out/graph.json` incremental AST cache.

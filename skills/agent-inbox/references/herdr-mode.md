@@ -58,9 +58,35 @@ Existing open workspaces may be focused without adding panes.
 
 The profile runs OMP with `--offline` and selects
 `llamacpp/thinkingcap-qwen4-35b-a3b` across all four OMP model roles (`model`,
-`smol`, `slow`, and `plan`). The matching OMP provider must already be configured. Offline restricts
-OMP auxiliary provider selection, not shell tools or network access. Other
-OMP and Cursor lanes keep their normal settings.
+`smol`, `slow`, and `plan`). Offline restricts OMP auxiliary provider selection,
+not shell tools or network access. Other OMP and Cursor lanes keep their normal
+settings.
+
+Configure the matching `llamacpp` provider in `~/.omp/agent/models.yml` and serve
+the same model alias on loopback (`llama-server --alias thinkingcap-qwen4-35b-a3b --port 8080`
+or `vllm serve <model> --served-model-name thinkingcap-qwen4-35b-a3b --port 8000`
+paired with `local_port=8000`):
+
+```yaml
+providers:
+  llamacpp:
+    baseUrl: http://127.0.0.1:8080/v1
+    apiKey: local
+    api: openai-completions
+    models:
+      - id: thinkingcap-qwen4-35b-a3b
+        name: ThinkingCap Qwen4 35B-A3B
+        reasoning: true
+        input: [text]
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+        contextWindow: 262144
+        maxTokens: 32768
+```
+
+If you serve a different local model alias, set `local_model=<id>` in
+`.agent-inbox/config` (or `"local_model"` in `.agent-inbox/router.json` /
+`AGENT_INBOX_LOCAL_MODEL`) so `herdr-project`, `agent-inbox-route`, and
+`agent-inbox-diagnose` all target the same model ID.
 
 Give Qwen independently testable cards with a narrow file scope. Keep concurrent
 Cursor edits disjoint. Require the usual verification and independent review.

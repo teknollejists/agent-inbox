@@ -217,6 +217,20 @@ if args[:2] == ["agent", "get"]:
             (h_box / "scripts" / "verify-web.sh").write_text("exit 0\n", encoding="utf-8")
             errs_wired, _ = inbox_doctor.check_repo(repo_herdr)
             self.assertEqual(errs_wired, 0)
+
+            # Doctor also accepts all-local router.json lanes (no frontier worker) and local_only with inactive frontier
+            (h_box / "AGENTS.md").write_text(
+                "# Agent Inbox\n\n| Agent id | Behind it | Role & scope | Active |\n| --- | --- | --- | --- |\n"
+                "| lead | claude | Review | yes |\n| qwen | omp-thinkingcap | Local | yes |\n",
+                encoding="utf-8",
+            )
+            (h_box / "herdr.routes").write_text("lead=lead\nqwen=qwen\n", encoding="utf-8")
+            (h_box / "router.json").write_text(
+                json.dumps({"overseer": "lead", "lanes": {"UI": {"local": "qwen", "roots": ["src/ui"]}}}),
+                encoding="utf-8",
+            )
+            errs_local_only, _ = inbox_doctor.check_repo(repo_herdr)
+            self.assertEqual(errs_local_only, 0)
             self.assertTrue((repo_herdr / ".agent-inbox" / "herdr.routes").is_file())
 
     def test_hud_stats_and_frame_render(self) -> None:

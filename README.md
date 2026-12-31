@@ -121,8 +121,27 @@ Parallel agent setups waste paid tokens in four predictable places: idle polling
 | --- | --- | --- |
 | **Single-turn push delivery** | `agent-inbox-notify` + `herdr-inbox-dispatch` | Replaces 90-second worker self-polling. Workers wake on an explicit `card-assigned` or `changes-requested` event, complete one card, send `review-ready` or `decision-required`, and end the turn. The dispatcher runs `/new` on fresh cards and `/compact` at 60%+ context (`lead`, `overseer`, and `root` are exempt by default via `HERDR_INBOX_RESET_EXEMPT`). |
 | **Economy worker runner** | [`agent-inbox-run`](skills/agent-inbox/references/economy.md) (`economy_workers=...`, `economy_local=yes`) | `preview` compares full board size against the trimmed packet before opting in. `start` claims the ready card and prints a <=6,000-char packet (scope, acceptance, latest review feedback, addressed notes) with old reports and board prose stripped. `inspect` serves 60-line excerpts, suppresses duplicate unchanged reads, and flags 15 inspections without an edit. `finish` runs the lane gate, compresses failure logs via [RTK](https://github.com/rtk-ai/rtk) or triages >4 KB logs locally, halts after 2 identical or 3 total gate failures, verifies real code diffs before scoped commit, and records telemetry in `.git/inbox-run/usage.jsonl`. |
-| **Local-first AI routing** | [`agent-inbox-route`](skills/agent-inbox/references/routing.md) (`.agent-inbox/router.json`) | Pairs an offline local lane (`omp-thinkingcap`, which pins `omp --offline` across `model`, `smol`, `slow`, and `plan`) with a frontier lane (`codex`, `cursor`, `claude`) per prefix. Small routine cards (`Owner: auto`, docs, unit tests, fixtures) route local; risk keywords (`auth`, `security`, `crypto`, `migration`, `concurrency`, `billing`), `>3` files, or `medium+` complexity route frontier. A busy or suspended local worker never spills over to a paid model. For **both** tiers, local Qwen + an uncommitted [Graphify](https://github.com/graphify-labs/graphify) AST mirror in `.git/inbox-run/graph/` attach a <=900-char implementation brief to the event. |
+| **Local-first AI routing** | [`agent-inbox-route`](skills/agent-inbox/references/routing.md) (`.agent-inbox/router.json`) | Pairs an offline local lane (`omp-thinkingcap`, which pins `omp --offline` across `model`, `smol`, `slow`, and `plan`) with an optional frontier lane (`codex`, `cursor`, `claude`) per prefix. Small routine cards (`Owner: auto`, docs, unit tests, fixtures) route local; risk keywords (`auth`, `security`, `crypto`, `migration`, `concurrency`, `billing`), `>3` files, or `medium+` complexity route frontier. Omit `"frontier"` for all-local projects with frontier oversight, or toggle `agent-inbox-route --set-mode local` / `hybrid` anytime paid worker quota runs out. For **both** tiers, local Qwen + an uncommitted [Graphify](https://github.com/graphify-labs/graphify) AST mirror in `.git/inbox-run/graph/` attach a <=900-char implementation brief to the event. |
 | **Loopback failure diagnosis** | [`agent-inbox-diagnose`](skills/agent-inbox/references/economy.md#ask-thinkingcap-for-a-diagnosis) | Samples up to 16 KB from the head and tail of a card's latest failed gate (`<CARD-ID>`), any build log (`--log <path>`, even outside Git), or tracked working changes (`--diff`, excluding `.agent-inbox/`). Queries `127.0.0.1:8080/v1` (`thinkingcap-qwen4-35b-a3b` by default; override `local_port` or `local_model` for `llama.cpp` or `vLLM`) with reasoning-tag stripping and zero cloud fallback. |
+
+### Three operating topologies
+
+You can run the economizer in whichever layout fits your hardware and token budget, and switch between them without re-initializing the repo:
+
+1. **Hybrid local + frontier workers (`.agent-inbox/router.json` with `"local"` and `"frontier"`):** Frontier overseer (`lead`) specs and reviews. Routine cards route to offline local `omp-thinkingcap`; complex, multi-file (`>3`), or security-sensitive cards route to `cursor`, `codex`, or `claude`. Both tiers receive a local Qwen + Graphify pre-brief. When paid worker quota runs out, run `agent-inbox-route --set-mode local` to shift 100% of `Owner: auto` cards to local OMP, then `--set-mode hybrid` when quota resets.
+2. **Frontier overseer + all-local OMP workers (`.agent-inbox/router.json` omitting `"frontier"`):** Only your overseer uses a frontier API. Every implementation card runs on local `omp-thinkingcap` while still getting Graphify AST neighbors, ThinkingCap pre-briefs, 6k packets, RTK log filtering, duplicate-inspect suppression, and 2-strike stall stops. High-risk or large cards are flagged as `high-attention` in `agent-inbox-route --ready` so the overseer knows to scrutinize the diff.
+3. **Frontier-only economy mode (`economy_workers=...` in `.agent-inbox/config`, no local GPU required):** Skip `router.json` and local inference completely. Paid workers still stop polling every 90 seconds, receive `/new` and `/compact` context hygiene, read trimmed <=6,000-char packets instead of full board history, and commit through verified scoped handbacks.
+
+### How a card flows from spec to `done/`
+
+1. **Spec:** The overseer writes `.agent-inbox/tasks/UI-142-pagination.md` (`Status: todo`, `Owner: auto` or explicit lane ID, `Depends`, plus `Complexity` and `Files` on routed lanes).
+2. **Route & pre-brief:** Running `agent-inbox-route UI-142 --send` (or `agent-inbox-notify --inbox .agent-inbox --to auto --kind card-assigned --card UI-142 --message "..."`) checks dependencies, worker availability, and file conflicts across active/review cards. It refreshes the uncommitted Graphify AST cache under `.git/inbox-run/graph/`, asks local ThinkingCap (`127.0.0.1:8080/v1`) for a <=900-char implementation hint, binds `Owner:` on the card, and writes an event to `.agent-inbox/events/pending/`.
+3. **Context-clean wakeup:** `herdr-inbox-dispatch` waits until the target pane is idle, checks `SUSPENDED-RECIPIENTS`, sends `/new` on a fresh card (or `/compact` at >=60% context on revisions), and prompts the worker to run `agent-inbox-run start`.
+4. **Scoped claim & bounded inspection:** `agent-inbox-run start UI-142 <worker>` verifies readiness and route signature, flips `Status: in-progress`, warns if assigned files changed since dispatch, prints concise/`ponytail` rules, and outputs the <=6,000-char task packet. During coding, `agent-inbox-run inspect UI-142 <file> --line <N>` serves 60-line slices, blocks duplicate unchanged reads, and warns after 15 inspections without an edit.
+5. **Gate, triage, or stall stop:** `agent-inbox-run finish UI-142 <worker> --summary "..." --to lead [--local] -- <files...>` runs `.agent-inbox/scripts/verify.sh <gate>`.
+   - **If the gate fails:** Logs >4 KB can be triaged locally via ThinkingCap (`--local`) or compressed via RTK so raw multi-megabyte output never floods worker context. On **2 identical failure tails or 3 failed gates** in one attempt, `finish` halts the worker and emits one `decision-required` event to the overseer.
+   - **If the gate passes:** `finish` verifies every listed file has real Git changes (and no other assigned file was left dirty and omitted), appends `## Report`, commits only those paths + the card via an isolated `GIT_INDEX_FILE` (`handback.sh`), and emits `review-ready` with the commit SHA.
+6. **Independent review & next turn:** The worker ends its turn immediately (zero self-polling). On `review-ready`, the overseer spawns a background `inbox-reviewer` subagent (`review.sh` -> `close.sh` to archive into `.agent-inbox/done/`, or `reject.sh` -> `changes-requested` pinned to the card owner for up to 2 revisions before requiring an overseer split or explicit reassignment).
 
 ### Routing configuration and workflow
 
@@ -140,14 +159,16 @@ Economy and routed lanes use the standard project helpers in `.agent-inbox/scrip
 }
 ```
 
-Author cards with `Owner: auto`, `Complexity: small|medium|large`, and exact repo-relative `Files:` inside the lane's `roots`, then preview or dispatch:
+Author cards with `Owner: auto`, `Complexity: small|medium|large`, and exact repo-relative `Files:` inside the lane's `roots`, then preview, dispatch, or switch modes when frontier quota runs low:
 
 ```bash
 # 1. Classify ready cards, preview the local ThinkingCap + Graphify brief, and dispatch
-#    (existing `agent-inbox-notify --to auto --kind card-assigned` calls route automatically too)
+#    (omit "frontier" in router.json for all-local workers, or toggle live with --set-mode)
 agent-inbox-route --ready
 agent-inbox-route UI-142 --prepare
 agent-inbox-route UI-142 --send
+agent-inbox-route --set-mode local    # route 100% of auto cards to local OMP (keeps Graphify + briefs)
+agent-inbox-route --set-mode hybrid   # restore two-tier local + frontier routing when quota resets
 
 # 2. Preview packet savings or execute a bounded single-card worker turn
 agent-inbox-run preview UI-142 qwen
@@ -162,7 +183,7 @@ agent-inbox-diagnose --log build.log
 agent-inbox-diagnose --diff
 ```
 
-See [skills/agent-inbox/references/economy.md](skills/agent-inbox/references/economy.md) for single-worker pilots and A/B token measurement, and [skills/agent-inbox/references/routing.md](skills/agent-inbox/references/routing.md) for two-tier local/frontier routing and recovery rules.
+See [economy.md](skills/agent-inbox/references/economy.md) for one-worker pilots and A/B token measurement. See [routing.md](skills/agent-inbox/references/routing.md) for local and frontier routing, mode switching, and recovery rules.
 
 ---
 

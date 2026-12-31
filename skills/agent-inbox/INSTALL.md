@@ -5,7 +5,7 @@ One package, three progressive opt-in modes. Users who only want the file-based 
 ## Quick start
 
 ```bash
-# Base mode (default): task board + policy templates + init/doctor CLI
+# Base mode (default): task board + policy templates + init/doctor/run/diagnose/route CLIs
 ./install.sh --mode base
 
 # Herdr mode: prompts for Desktop App (GUI), Terminal TUI, or Both (or pass --ui app|tui|both)
@@ -13,6 +13,9 @@ One package, three progressive opt-in modes. Users who only want the file-based 
 
 # Launcher mode (full): adds desktop shortcut for the Herdr Launcher
 ./install.sh --mode launcher
+
+# Windows (PowerShell 5.1 / 7+): installs skill, .cmd shims in ~/.local/bin, Herdr UI, and Desktop .lnk
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Mode launcher
 ```
 
 ## Initialize a repository
@@ -56,10 +59,12 @@ agent-inbox-init --non-interactive \
 agent-inbox-doctor /path/to/my-app
 ```
 
+*(Note: when enabling optional `economy_workers=` in `.agent-inbox/config` or local-first routing via `.agent-inbox/router.json`, also copy `templates/scripts/*` into `.agent-inbox/scripts/` and map each lane prefix to a `verify-<gate>.sh` script in `.agent-inbox/lanes.conf`. `agent-inbox-doctor` checks all of these automatically.)*
+
 ## Prerequisites by mode
 
 | Mode | Required | Optional |
 | --- | --- | --- |
-| `base` | `bash` (or PowerShell on Windows), `python3` | none |
-| `herdr` | + `herdr-app` (`--ui app`), `herdr` (`--ui tui`), or both (`--ui both`); `jq` on Linux/macOS | `node` (for `tests/dispatcher.test.cjs`) |
+| `base` | `bash` (or PowerShell on Windows), `python3` (3.9+), `git` | Local `/v1` server (`llama.cpp` or `vLLM` on `127.0.0.1:8080`) for `agent-inbox-diagnose` |
+| `herdr` | + `herdr-app` (`--ui app`), `herdr` (`--ui tui`), or both (`--ui both`); `jq` on Linux/macOS | `omp` (for `omp-thinkingcap` local lanes), `graphify` (AST briefs), `rtk` (gate log filtering), `node` (for `tests/dispatcher.test.cjs`) |
 | `launcher` | + `whiptail` on Linux/macOS (`brew install newt`), terminal emulator for TUI mode | none |

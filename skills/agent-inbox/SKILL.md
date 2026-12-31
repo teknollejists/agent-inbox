@@ -150,8 +150,11 @@ STATUS.md prose, and flip it format-agnostically.
 
 **Optional routing.** For prefixes in `.agent-inbox/router.json`, read
 [the routing guide](references/routing.md). Use `agent-inbox-route --ready` to
-preview. When work is authorized, `agent-inbox-route ID --send` prepares
-local context and sends the assignment. Do not send a duplicate event.
+preview. When work is authorized, `agent-inbox-route ID --send` (or
+`agent-inbox-notify --to auto --kind card-assigned`) prepares local ThinkingCap +
+Graphify context and sends the assignment. Omit `"frontier"` on a lane for
+all-local `omp-thinkingcap` projects, or toggle `agent-inbox-route --set-mode local`
+and `hybrid` when paid worker quota changes. Do not send a duplicate event.
 
 **Optional economy mode.** When the dispatcher requests `agent-inbox-run`, follow
 [the pilot workflow](references/economy.md). Start replaces readiness check and claim.
@@ -313,6 +316,7 @@ This skill bundles starting points — read and copy them, then adapt:
   and `verify-LANE.sh.example` (copy per lane). Nothing project- or vendor-specific.
 - `templates/agents/inbox-reviewer.md` — the review subagent the overseer spawns per hand-back.
 - `templates/lanes.conf.example` — lane PREFIX → gate map (the only project wiring).
+- `templates/router.json.example` — optional local-first or all-local routing policy per prefix.
 - `templates/AGENTS.md` — registry and coordination rules.
 - `templates/README.md` — protocol and worker instructions. `templates/OVERSEER.md` — overseer rule.
 - `templates/STATUS.md` — board skeleton. `templates/TASK.md` — a task file + report stub.
@@ -320,14 +324,17 @@ This skill bundles starting points — read and copy them, then adapt:
 
 ## Modes: `base` (default), `herdr`, and `launcher`
 
-Check `.agent-inbox/config` (`mode=base|herdr|launcher`, `lab=yes|no`) before loading optional references:
+Check `.agent-inbox/config` (`mode=base|herdr|launcher`, `lab=yes|no`, optional `economy_workers=` / `economy_local=` / `local_only=`) and `.agent-inbox/router.json` before loading optional references:
 
-- **`mode=base` (default):** Stop here — this file and `templates/` are everything you need. Do **not** load `references/herdr-mode.md` or `references/event-protocol.md`.
-- **`mode=herdr` or `mode=launcher`:** Read [references/herdr-mode.md](references/herdr-mode.md) and [references/event-protocol.md](references/event-protocol.md) for event-driven multi-pane dispatch (`agent-inbox-notify`, `herdr-inbox-dispatch`, `herdr-project`, `herdr-inbox-prune`, `SUSPENDED-RECIPIENTS`).
+- **`mode=base` (default):** Stop here — this file and `templates/` are everything you need unless the user explicitly asks for `agent-inbox-run` / `agent-inbox-diagnose` ([references/economy.md](references/economy.md)). Do **not** load `references/herdr-mode.md`, `references/event-protocol.md`, or `references/routing.md`.
+- **`mode=herdr` or `mode=launcher`:** Read [references/herdr-mode.md](references/herdr-mode.md) and [references/event-protocol.md](references/event-protocol.md) for event-driven multi-pane dispatch (`agent-inbox-notify`, `herdr-inbox-dispatch`, `herdr-project`, `herdr-inbox-prune`, `SUSPENDED-RECIPIENTS`). Also read [references/economy.md](references/economy.md) when `economy_workers` or `agent-inbox-run` is active, and [references/routing.md](references/routing.md) when `.agent-inbox/router.json` is present.
 
-### Automated setup & policy templates
+### Automated setup, economy & routing CLIs
 
 - `scripts/agent-inbox-init` — interactive wizard (also supports `--non-interactive` flags) that sets up `.agent-inbox/`, policy docs (`templates/policies/`), root `AGENTS.md` links, optional `herdr.routes` + `SUSPENDED-RECIPIENTS`, and optional `herdr-launch` registration.
-- `scripts/agent-inbox-doctor` — verifies `.agent-inbox/config`, `AGENTS.md` lane table columns, `herdr.routes` targets, CLI tools on `PATH`, and launcher favorites.
+- `scripts/agent-inbox-doctor` — verifies `.agent-inbox/config`, `AGENTS.md` lane table columns, `herdr.routes` targets, optional `economy_workers` and `router.json` gate/backend wiring, local endpoint settings, CLI tools on `PATH`, and launcher favorites.
+- `scripts/agent-inbox-run` — compact `<=6k` worker packet runner (`preview`, `start`, `inspect`, `finish`, `usage`, `record`) with RTK log compression, optional `--local` failure triage, duplicate-inspect suppression, stall stops, and verified scoped handbacks.
+- `scripts/agent-inbox-route` — local-first and all-local card router (`--ready`, `--prepare`, `--send`, `--set-mode local|hybrid`) with Graphify AST mirror + ThinkingCap pre-brief generation.
+- `scripts/agent-inbox-diagnose` — read-only loopback failure analysis (`<CARD-ID>`, `--log <path>`, `--diff`) against `127.0.0.1:8080/v1` with zero cloud fallback.
 - `templates/policies/` — project-agnostic policy templates (`ROOT-AGENTS.md`, `TESTING-POLICY.md`, `WORKTREE-PROTOCOL.md`, plus optional `LAB-SMOKE-GATE.md` and `LAB-CREDENTIAL-POLICY.md`).
-- `install.sh` — progressive installer (`--mode base | herdr | launcher`). See [INSTALL.md](INSTALL.md).
+- `install.sh` / `install.ps1` — progressive installers (`--mode base | herdr | launcher`). See [INSTALL.md](INSTALL.md).

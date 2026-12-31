@@ -74,6 +74,7 @@ def check_repo(repo: Path) -> tuple[int, int]:
     lab = "no"
     economy_workers: list[str] = []
     economy_local = "no"
+    cfg_local_only = False
     cfg = inbox / "config"
     if cfg.is_file():
         for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -85,6 +86,8 @@ def check_repo(repo: Path) -> tuple[int, int]:
                 economy_workers = [w.strip() for w in line.split("=", 1)[1].split(",") if w.strip()]
             elif line.startswith("economy_local="):
                 economy_local = line.split("=", 1)[1].strip() or "no"
+            elif line.strip() == "local_only=yes":
+                cfg_local_only = True
         ok(f"config loaded (mode={mode}, lab={lab})")
     else:
         warn("missing .agent-inbox/config (assuming mode=base)")
@@ -200,15 +203,27 @@ def check_repo(repo: Path) -> tuple[int, int]:
                         fail(f"router.json lane {prefix} must be an object")
                         continue
                     loc = entry.get("local")
-                    front = entry.get("frontier")
+                    front = entry.get("frontier") or None
                     roots = entry.get("roots")
-                    if not (isinstance(loc, str) and isinstance(front, str) and len({overseer, loc, front}) == 3):
-                        fail(f"router.json lane {prefix} needs distinct overseer, local, and frontier IDs")
+                    lane_local_only = bool(
+                        cfg_local_only
+                        or os.environ.get("AGENT_INBOX_LOCAL_ONLY") == "1"
+                        or entry.get("local_only", rdata.get("local_only", False))
+                        or front is None
+                    )
+                    expected_people = [overseer, loc, front] if front is not None else [overseer, loc]
+                    if not (
+                        isinstance(loc, str)
+                        and (front is None or isinstance(front, str))
+                        and len(set(expected_people)) == len(expected_people)
+                    ):
+                        fail(f"router.json lane {prefix} needs distinct overseer, local (and optional frontier) IDs")
                     else:
                         if loc not in active_backends or "omp-thinkingcap" not in active_backends.get(loc, ""):
                             fail(f"router.json lane {prefix} local worker '{loc}' must be active with omp-thinkingcap backend")
-                        if front not in active_backends or active_backends.get(front) in ("omp", "omp-thinkingcap"):
-                            fail(f"router.json lane {prefix} frontier worker '{front}' must be active on a distinct frontier backend")
+                        if front is not None and not lane_local_only:
+                            if front not in active_backends or active_backends.get(front) in ("omp", "omp-thinkingcap"):
+                                fail(f"router.json lane {prefix} frontier worker '{front}' must be active on a distinct frontier backend")
                     if not isinstance(roots, list) or not roots or not all(isinstance(r, str) and r.strip() for r in roots):
                         fail(f"router.json lane {prefix} requires non-empty repo-relative roots")
                     gate = conf_gates.get(prefix)
@@ -217,7 +232,8 @@ def check_repo(repo: Path) -> tuple[int, int]:
                     elif gate != "all" and not (inbox / "scripts" / f"verify-{gate}.sh").is_file():
                         fail(f"router.json lane {prefix} gate '{gate}' missing .agent-inbox/scripts/verify-{gate}.sh")
                     else:
-                        ok(f"router.json lane {prefix} ({loc} / {front} -> gate {gate}) verified")
+                        mode_lbl = f"local-only: {loc}" if lane_local_only else f"{loc} / {front}"
+                        ok(f"router.json lane {prefix} ({mode_lbl} -> gate {gate}) verified")
 
     if lab == "yes":
         ok("LAB-SMOKE-GATE.md present") if (inbox / "LAB-SMOKE-GATE.md").is_file() else warn("lab=yes but LAB-SMOKE-GATE.md missing")

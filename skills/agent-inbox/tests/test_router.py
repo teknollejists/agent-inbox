@@ -205,3 +205,52 @@ class RouterTests(unittest.TestCase):
                 "--card", "OTHER-1",
                 "--message", "no router",
             ])
+
+    def test_local_only_lane_and_dynamic_quota_mode_switch(self):
+        # 1. Switch hybrid router.json to local-only when paid worker tokens run out
+        router.main(["--set-mode", "local"])
+        cfg_data = json.loads((self.box / "router.json").read_text(encoding="utf8"))
+        self.assertTrue(cfg_data["local_only"])
+
+        # Even if frontier workers are deactivated in AGENTS.md, large/risky API-2 routes to qwen with Graphify/Qwen brief
+        (self.box / "AGENTS.md").write_text(
+            "| lead | claude | Review | yes |\n| cursor | cursor | UI | no |\n"
+            "| codex | codex | API | no |\n| qwen | omp-thinkingcap | Local | yes |\n"
+        )
+        planned = router.plan("API-2", self.state)
+        self.assertEqual(planned["worker"], "qwen")
+        self.assertIn("local-only mode", planned["reason"])
+        router.route("API-2", self.state, send=True)
+        events = [p.read_text() for p in (self.box / "events/pending").glob("*.md")]
+        self.assertTrue(any("To: qwen" in e and "Card: API-2" in e and "Try checkout()" in e for e in events))
+
+        # A card explicitly pinned to an exhausted frontier worker fails closed until reassigned
+        api_card = self.box / "tasks/API-2-test.md"
+        api_card.write_text(api_card.read_text().replace("Owner: qwen", "Owner: codex"))
+        with self.assertRaisesRegex(SystemExit, "local-only mode"):
+            router.plan("API-2", self.state)
+        api_card.write_text(api_card.read_text().replace("Owner: codex", "Owner: auto"))
+
+        # 2. Switch back to hybrid when paid tokens reset
+        (self.box / "AGENTS.md").write_text(
+            "| lead | claude | Review | yes |\n| cursor | cursor | UI | yes |\n"
+            "| codex | codex | API | yes |\n| qwen | omp-thinkingcap | Local | yes |\n"
+        )
+        router.main(["--set-mode", "hybrid"])
+        self.assertNotIn("local_only", json.loads((self.box / "router.json").read_text(encoding="utf8")))
+        self.assertEqual(router.plan("API-2", self.state)["worker"], "codex")
+
+        # 3. Pure all-local project from day one (frontier omitted in router.json)
+        api3 = self.box / "tasks/API-3-test.md"
+        api3.write_text(
+            "# API-3\n- Owner: auto\n- Status: todo\n- Depends: —\n- Files: src/api/orders.py\n"
+            "- Complexity: large\n## Scope\nAudit database schema migration\n## Acceptance\nRun web test gate.\n"
+        )
+        api_card.unlink()
+        (self.box / "router.json").write_text(json.dumps({
+            "overseer": "lead",
+            "lanes": {"API": {"local": "qwen", "roots": ["src/api"]}},
+        }))
+        self.assertEqual(router.plan("API-3", self.state)["worker"], "qwen")
+        with self.assertRaisesRegex(SystemExit, "missing 'frontier'"):
+            router.main(["--set-mode", "hybrid"])

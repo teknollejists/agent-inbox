@@ -1,7 +1,8 @@
-"""Preview or dispatch a ready card through its configured local/frontier pair."""
+"""Preview or dispatch a ready card through its configured local or local/frontier lane."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ from herdr_project import local_omp_cmd, parse_active_lanes
 from inbox_context import digest, fingerprint, prepare
 from inbox_local import local_endpoint
 from inbox_notify import create_event, find_primary_worktree, is_suspended, load_routes
-from inbox_policy import choose, history, policy, scope, value
+from inbox_policy import POLICY, choose, history, policy, scope, value
 from inbox_run import BOX, ID, field, git, lock, lookup, packet, ready_card, record, require
 
 
@@ -55,7 +56,7 @@ def plan(card, state, recipient=None, kind=None):
     require(target in active and not is_suspended(BOX, worker), f"{worker} inactive or suspended")
     expected_local = local_omp_cmd(local_endpoint(BOX)[0])
     require((worker == lane["local"]) == (active[target] == expected_local), "Worker backend mismatch")
-    require(worker != lane["frontier"] or active[target] != "omp", "Use a distinct frontier backend")
+    require(worker != lane.get("frontier") or active[target] != "omp", "Use a distinct frontier backend")
     bound = re.sub(r"(?im)^((?:- +|\*\*)?Owner:(?:\*\*)?[ \t]*)auto[ \t]*$",
                    lambda m: m[1]+worker, text, count=1)
     require(field(bound, "Owner") == worker, "Cannot bind owner")
@@ -113,15 +114,45 @@ def state_dir():
     return state
 
 
-def main():
+def set_routing_mode(mode: str) -> None:
+    require(BOX.is_dir() and find_primary_worktree(BOX.resolve()) == Path.cwd().resolve(), "Use the primary repo root")
+    require(POLICY.is_file(), f"Missing {POLICY}")
+    config = json.loads(POLICY.read_text(encoding="utf8"))
+    lanes = config.get("lanes")
+    require(isinstance(lanes, dict) and lanes, "No lanes configured in router.json")
+    if mode == "local":
+        config["local_only"] = True
+    else:
+        missing = [prefix for prefix, entry in lanes.items() if not isinstance(entry, dict) or not entry.get("frontier")]
+        require(not missing, f"Cannot enable hybrid mode; missing 'frontier' worker on lane(s): {', '.join(missing)}")
+        config.pop("local_only", None)
+        for entry in lanes.values():
+            if isinstance(entry, dict):
+                entry.pop("local_only", None)
+    tmp = POLICY.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(config, indent=2) + "\n", encoding="utf8")
+    os.replace(tmp, POLICY)
+    for prefix, entry in sorted(lanes.items()):
+        if mode == "local":
+            saved = f" (saved frontier: {entry['frontier']})" if entry.get("frontier") else ""
+            print(f"{prefix}: local-only -> {entry['local']}{saved}")
+        else:
+            print(f"{prefix}: hybrid -> local={entry['local']}, frontier={entry['frontier']}")
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, prog="agent-inbox-route")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("card", nargs="?")
     target.add_argument("--ready", action="store_true", help="One pass over configured ready cards")
+    target.add_argument("--set-mode", choices=("local", "hybrid"), help="Switch router.json between all-local and hybrid local/frontier routing")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--send", action="store_true", help="Prepare with Qwen, bind owner and notify")
     mode.add_argument("--prepare", action="store_true", help="Preview Qwen brief without dispatch")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.set_mode:
+        require(not (args.send or args.prepare), "--set-mode cannot be combined with --send or --prepare")
+        return set_routing_mode(args.set_mode)
     state = state_dir()
     if args.card:
         return route(args.card, state, args.send, args.prepare)

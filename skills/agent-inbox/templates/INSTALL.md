@@ -39,6 +39,7 @@ worker's allow mechanism):
 
 ```
 "Bash(bash .agent-inbox/scripts/*)",   ← every inbox script (git commits live INSIDE them)
+"Bash(agent-inbox-notify:*)","Bash(agent-inbox-route:*)","Bash(agent-inbox-run:*)","Bash(agent-inbox-diagnose:*)",
 "Bash(git add:*)","Bash(git commit:*)","Bash(git status:*)","Bash(git log:*)","Bash(git diff:*)",
 "Bash(grep:*)","Bash(cat:*)","Bash(ls:*)","Bash(sed:*)","Bash(mv:*)","Bash(chmod:*)",
 <your gate commands, e.g. "Bash(go build:*)","Bash(go test:*)","Bash(npm run:*)">,

@@ -2,8 +2,12 @@
 
 - Priority: P0|P1|P2
 - Status: todo
-- Owner: <agent/lane>
-- Depends: <ID(s) or —>
+- Owner: <agent/lane or auto>
+- Depends: <ID(s) or none>
+<!-- Optional for .agent-inbox/router.json lanes:
+- Complexity: small|medium|large
+- Files: <comma-separated repo-relative file paths>
+-->
 
 ## Scope
 <What to build. Reference the contract/spec section if this task meets another lane at an

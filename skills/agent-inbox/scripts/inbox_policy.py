@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 
@@ -32,6 +33,18 @@ def check(ok, reason):
         raise SystemExit(reason)
 
 
+def _config_local_only() -> bool:
+    if os.environ.get("AGENT_INBOX_LOCAL_ONLY") == "1":
+        return True
+    cfg = Path(".agent-inbox/config")
+    if not cfg.is_file():
+        return False
+    return any(
+        line.strip() == "local_only=yes"
+        for line in cfg.read_text(encoding="utf8", errors="replace").splitlines()
+    )
+
+
 def policy(card):
     if not POLICY.is_file():
         return None
@@ -39,19 +52,33 @@ def policy(card):
     lane = config["lanes"].get(card.split("-")[0])
     if lane is None:
         return None
-    people = [config["overseer"], lane["local"], lane["frontier"]]
-    check(all(isinstance(x, str) and re.fullmatch("[a-z0-9][a-z0-9_.-]*", x) for x in people)
-          and len(set(people)) == 3, "Need distinct lead, local and frontier recipients")
+    overseer = config["overseer"]
+    local = lane["local"]
+    frontier = lane.get("frontier") or None
+    people = [overseer, local, frontier] if frontier is not None else [overseer, local]
+    check(
+        all(isinstance(x, str) and re.fullmatch("[a-z0-9][a-z0-9_.-]*", x) for x in people)
+        and len(set(people)) == len(people),
+        "Need distinct valid overseer, local (and optional frontier) recipients",
+    )
     graph_roots = set()
     for entry in config["lanes"].values():
         roots = entry["roots"]
         check(isinstance(roots, list) and roots and all(safe_name(r) for r in roots), "Invalid lane roots")
         graph_roots.update(roots)
-    defaults = dict(implementation_style="ponytail", worker_verbosity="concise",
-                    command_compression="rtk", duplicate_detection=True, stuck_detection=True, graphify=True)
+    defaults = dict(
+        implementation_style="ponytail",
+        worker_verbosity="concise",
+        command_compression="rtk",
+        duplicate_detection=True,
+        stuck_detection=True,
+        graphify=True,
+        local_only=False,
+    )
     defaults.update({k: config[k] for k in defaults if k in config})
     defaults.update(lane)
-    return dict(defaults, overseer=people[0], graph_roots=sorted(graph_roots))
+    is_local_only = bool(defaults.get("local_only") or frontier is None or _config_local_only())
+    return dict(defaults, overseer=overseer, frontier=frontier, local_only=is_local_only, graph_roots=sorted(graph_roots))
 
 
 def safe_name(name):
@@ -80,17 +107,26 @@ def scope(text, lane):
 
 def choose(text, lane, files):
     owner = value(text, "Owner")
+    frontier = lane.get("frontier")
+    allowed = (lane["local"], frontier) if frontier else (lane["local"],)
     if owner != "auto":
-        check(owner in (lane["local"], lane["frontier"]), "Owner outside configured lane")
+        check(owner in allowed, "Owner outside configured lane")
+        check(
+            not (lane.get("local_only") and owner != lane["local"]),
+            f"Lane is in local-only mode; reassign {owner!r} to {lane['local']!r} (or 'auto' if todo) after checking working tree",
+        )
         return owner, "pinned owner"
     check(value(text, "Status") == "todo", "Pin revisions to their current owner")
     size = value(text, "Complexity").lower()
     spec = text.split("\n## Report", 1)[0]
-    if HIGH.search(spec.replace("_", " ")) or len(files) > 3 or size in ("medium", "large", "hard", "high"):
-        return lane["frontier"], "risk, complexity or file count"
+    high = bool(HIGH.search(spec.replace("_", " ")) or len(files) > 3 or size in ("medium", "large", "hard", "high"))
+    if lane.get("local_only"):
+        return lane["local"], ("local-only mode (high-attention card)" if high else "local-only mode")
+    if high:
+        return frontier, "risk, complexity or file count"
     if size in ("small", "low", "trivial") or (not size and LOW.search(spec)):
         return lane["local"], "bounded routine work"
-    return lane["frontier"], "uncertain scope"
+    return frontier, "uncertain scope"
 
 
 def history(state, card):
