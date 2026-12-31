@@ -20,6 +20,22 @@ import inbox_prune  # noqa: E402
 
 
 class TestInboxCore(unittest.TestCase):
+    @staticmethod
+    def _write_cli_shim(root: Path, name: str, py_body: str) -> str:
+        if os.name == "nt":
+            py_path = root / f"{name}_shim.py"
+            py_path.write_text(py_body, encoding="utf-8")
+            cmd_path = root / f"{name}.cmd"
+            cmd_path.write_text(
+                f'@echo off\r\n"{sys.executable}" "{py_path}" %*\r\n',
+                encoding="utf-8",
+            )
+            return str(cmd_path)
+        shim = root / name
+        shim.write_text("#!/usr/bin/env python3\n" + py_body, encoding="utf-8")
+        shim.chmod(0o755)
+        return str(shim)
+
     def setUp(self) -> None:
         self._old_env = os.environ.get("HERDR_AGENT_INBOX_EVENTS")
         os.environ["HERDR_AGENT_INBOX_EVENTS"] = "1"
@@ -109,26 +125,24 @@ class TestInboxCore(unittest.TestCase):
             inbox.mkdir()
             state = root / "state"
             log = root / "log.jsonl"
-            shim = root / "herdr"
-            shim.write_text(
-                f"""#!/usr/bin/env python3
-import json, sys
+            shim = self._write_cli_shim(
+                root,
+                "herdr",
+                f"""import json, sys
 args = sys.argv[1:]
 with open({str(log)!r}, "a", encoding="utf-8") as f:
     f.write(json.dumps(args) + "\\n")
 if args[:2] == ["agent", "get"]:
     print(json.dumps({{"agent_status": "idle", "pane_id": "w:p1"}}))
 """,
-                encoding="utf-8",
             )
-            shim.chmod(0o755)
             inbox_notify.create_event(inbox, "ui", "work-request", "one")
             inbox_notify.create_event(inbox, "ui", "work-request", "two")
 
             d = inbox_dispatch.Dispatcher(
                 inbox,
                 state_dir=state,
-                herdr_bin=str(shim),
+                herdr_bin=shim,
                 cooldown_seconds=60.0,
                 reset_exempt={"ui"},
             )
@@ -213,26 +227,24 @@ if args[:2] == ["agent", "get"]:
             inbox.mkdir(parents=True)
             state = root / "state"
             log = root / "hc-log.jsonl"
-            hc_shim = root / "hc"
-            hc_shim.write_text(
-                f"""#!/usr/bin/env python3
-import json, sys
+            hc_shim = self._write_cli_shim(
+                root,
+                "hc",
+                f"""import json, sys
 args = sys.argv[1:]
 with open({str(log)!r}, "a", encoding="utf-8") as f:
     f.write(json.dumps(args) + "\\n")
 if args[:2] == ["ls", "--json"]:
     print(json.dumps({{"terminals": [{{"address": "t4", "status": "idle", "cwd": {str(repo)!r}, "labels": {{"inbox.lane": "backend", "inbox.repo": {os.path.normcase(str(repo.resolve()))!r}}}}}]}}))
 """,
-                encoding="utf-8",
             )
-            hc_shim.chmod(0o755)
             inbox_notify.create_event(inbox, "backend", "work-request", "ship feature", card="FEAT-020")
 
             d = inbox_dispatch.HcDispatcher(
                 inbox,
                 repo=repo,
                 state_dir=state,
-                hc_bin=str(hc_shim),
+                hc_bin=hc_shim,
                 cooldown_seconds=60.0,
                 reset_exempt={"backend"},
             )
@@ -315,25 +327,23 @@ if args[:2] == ["ls", "--json"]:
             hold_file.write_text("# operator hold\nui\nlead\n", encoding="utf-8")
 
             herdr_log = root / "herdr.jsonl"
-            herdr_shim = root / "herdr"
-            herdr_shim.write_text(
-                f"""#!/usr/bin/env python3
-import json, sys
+            herdr_shim = self._write_cli_shim(
+                root,
+                "herdr",
+                f"""import json, sys
 args = sys.argv[1:]
 with open({str(herdr_log)!r}, "a", encoding="utf-8") as f:
     f.write(json.dumps(args) + "\\n")
 if args[:2] == ["agent", "get"]:
     print(json.dumps({{"agent_status": "idle", "pane_id": "w:p1"}}))
 """,
-                encoding="utf-8",
             )
-            herdr_shim.chmod(0o755)
 
             hc_log = root / "hc.jsonl"
-            hc_shim = root / "hc"
-            hc_shim.write_text(
-                f"""#!/usr/bin/env python3
-import json, sys
+            hc_shim = self._write_cli_shim(
+                root,
+                "hc",
+                f"""import json, sys
 args = sys.argv[1:]
 with open({str(hc_log)!r}, "a", encoding="utf-8") as f:
     f.write(json.dumps(args) + "\\n")
@@ -343,15 +353,13 @@ if args[:2] == ["ls", "--json"]:
         {{"address": "t2", "status": "idle", "cwd": {str(repo)!r}, "labels": {{"inbox.lane": "lead", "inbox.repo": {os.path.normcase(str(repo.resolve()))!r}}}}}
     ]}}))
 """,
-                encoding="utf-8",
             )
-            hc_shim.chmod(0o755)
 
             d_tui = inbox_dispatch.Dispatcher(
-                inbox, state_dir=root / "st-tui", herdr_bin=str(herdr_shim), cooldown_seconds=0.0, reset_exempt={"ui", "lead"}
+                inbox, state_dir=root / "st-tui", herdr_bin=herdr_shim, cooldown_seconds=0.0, reset_exempt={"ui", "lead"}
             )
             d_hc = inbox_dispatch.HcDispatcher(
-                inbox, repo=repo, state_dir=root / "st-hc", hc_bin=str(hc_shim), cooldown_seconds=0.0, reset_exempt={"ui", "lead"}
+                inbox, repo=repo, state_dir=root / "st-hc", hc_bin=hc_shim, cooldown_seconds=0.0, reset_exempt={"ui", "lead"}
             )
 
             self.assertEqual(d_tui.deliver_once(), 0)
