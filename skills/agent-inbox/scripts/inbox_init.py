@@ -246,6 +246,18 @@ def init_repo(
         ]
         for lid, backend, role, active in lanes:
             lines.append(f"| {lid} | {backend} | {role} | {active} |")
+        lines.extend([
+            "", "## Worker delivery", "",
+            "Handle one assignment per turn. End the turn after handback or escalation. "
+            "Do not poll or automatically claim another card.",
+        ])
+        if mode in ("herdr", "launcher"):
+            lines.append(
+                "The overseer sends `card-assigned` or `changes-requested` via `agent-inbox-notify`. "
+                "Workers send `review-ready` after handback or `decision-required` for a recorded blocker."
+            )
+        else:
+            lines.append("Use direct prompts for assignments and revisions.")
         lines.extend(["", "## Policies", "", "- [TESTING-POLICY.md](TESTING-POLICY.md)", "- [WORKTREE-PROTOCOL.md](WORKTREE-PROTOCOL.md)"])
         if lab_enabled == "yes":
             lines.extend(["- [LAB-SMOKE-GATE.md](LAB-SMOKE-GATE.md)", "- [LAB-CREDENTIAL-POLICY.md](LAB-CREDENTIAL-POLICY.md)"])

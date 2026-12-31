@@ -3,14 +3,15 @@
 </p>
 
 <p align="center">
-  <strong>Markdown task boards, policy guardrails, optional multiplexer dispatch, and a desktop Launcher TUI.</strong>
+  <strong>Markdown task boards, policy guardrails, local-first AI routing, and a desktop Launcher TUI.</strong>
 </p>
 
 <p align="center">
   <a href="docs/architecture.html"><strong>Interactive Animated Architecture Diagram</strong></a> ·
+  <a href="#token-economy-and-local-first-ai">Token Economy &amp; Local AI</a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="#the-5-skills">The 5 Skills</a> ·
-  <a href="#hard-rules-and-anti-rules">Anti-Rules</a> ·
+  <a href="#the-five-skills">The 5 Skills</a> ·
+  <a href="#hard-rules">Hard Rules</a> ·
   <a href="RECOMMENDED-SKILLS.md">Recommended External Skills</a>
 </p>
 
@@ -50,57 +51,61 @@ Runs directly inside Ghostty, Kitty, WezTerm, Windows Terminal, or over SSH with
 flowchart LR
   subgraph Ops["Operator & Setup"]
     direction TB
-    Launch["Herdr Launcher<br/>(herdr-launch TUI)"]
-    Init["Setup Wizard<br/>(agent-inbox-init)"]
+    Launch["Setup & Launcher<br/>(init · doctor · herdr-launch)"]
     Check["Fleet Status<br/>(check-repos)"]
   end
 
   subgraph Core["Primary Checkout (.agent-inbox/)"]
     direction TB
-    Board["Task Board<br/>(tasks/ · done/ · STATUS · AGENTS)"]
-    Policies["Policy Templates<br/>(TESTING · WORKTREE · LAB)"]
-    Events["Event Mailbox<br/>(events/pending/)"]
-    Guard["Hold Guard<br/>(SUSPENDED-RECIPIENTS)"]
+    Board["Task Board & Gates<br/>(tasks/ · STATUS · lanes.conf)"]
+    Router["Router & Notifier<br/>(route · notify · router.json)"]
+    Events["Mailbox & Holds<br/>(events/pending/ · SUSPENDED-RECIPIENTS)"]
   end
 
-  subgraph Herdr["Optional Herdr Mode (--mode herdr | launcher)"]
+  subgraph Coord["Herdr Push Coordination"]
     direction TB
-    Project["Workspace Mgr<br/>(herdr-project)"]
-    Notify["Notifier<br/>(agent-inbox-notify)"]
-    Dispatch["Dispatcher<br/>(herdr-inbox-dispatch)"]
-    Prune["Housekeeping<br/>(herdr-inbox-prune)"]
+    Lead["Overseer Lane<br/>(assign · review · close)"]
+    Dispatch["Event Dispatcher<br/>(herdr-inbox-dispatch · prune)"]
   end
 
-  subgraph Lanes["Agent Lanes"]
+  subgraph Tiers["Single-Turn Worker Tiers"]
     direction TB
-    Lead["Lead / Overseer<br/>(reviews · merges)"]
-    Workers["Worker Lanes<br/>(isolated .worktrees/)"]
+    LocalW["Local Worker<br/>(omp-thinkingcap --offline)"]
+    FrontierW["Frontier Worker<br/>(codex · cursor · claude)"]
   end
 
-  Launch -->|open workspace| Project
-  Init -->|scaffold| Board
-  Init -.->|render| Policies
-  Project -->|parse lanes| Board
-  Notify -->|write event| Events
-  Notify -->|check hold| Guard
-  Events -->|poll pending| Dispatch
-  Prune -.->|archive stale| Events
-  Dispatch -->|review-ready| Lead
-  Dispatch -->|card-assigned| Workers
-  Check -.->|read-only| Core
+  subgraph Econ["Local AI & Economy Engine"]
+    direction TB
+    Runner["Economy Runner<br/>(agent-inbox-run · RTK)"]
+    Qwen["Local ThinkingCap<br/>(127.0.0.1:8080 · Graphify)"]
+  end
+
+  Launch -->|scaffold & open| Board
+  Check -.->|audit queues| Board
+  Lead -->|review & close| Board
+  Router -->|prepare brief| Qwen
+  Router -->|bind & queue| Events
+  Events -->|poll idle| Dispatch
+  Dispatch -->|review · stall| Lead
+  Dispatch -->|routine cards| LocalW
+  Dispatch -->|complex cards| FrontierW
+  LocalW -->|start · finish| Runner
+  FrontierW -->|start · finish| Runner
+  Runner -.->|triage · diagnose| Qwen
+  Runner -->|scoped handback| Board
 ```
 
 *(GitHub renders Mermaid diagrams natively in light/dark mode. `docs/architecture.svg` is also included alongside `docs/architecture.html`.)*
 
 ---
 
-## Progressive Opt-In Modes
+## Progressive opt-in modes
 
-One skill package, zero forced dependencies:
+One skill package installs cleanly with zero forced dependencies:
 
 | Mode | What it installs | Best for |
 | --- | --- | --- |
-| **`base`** *(default)* | `SKILL.md` + task board templates + policy templates + `agent-inbox-init` & `agent-inbox-doctor` | Solo devs or small teams using any editor or agent. No `herdr`, no background daemons. |
+| **`base`** *(default)* | `SKILL.md` + task board templates + policy templates + `agent-inbox-init`, `agent-inbox-doctor`, `agent-inbox-run`, `agent-inbox-diagnose`, `agent-inbox-route` | Solo devs or small teams using any editor or agent. No `herdr`, no background daemons. |
 | **`herdr`** | Adds `agent-inbox-notify`, `agent-inbox-hud`, `herdr-inbox-dispatch`, `herdr-inbox-prune`, `herdr-project`, `herdr-stop`, and the native `herdr-app` DevTools Glass layout & mods | Running parallel CLI agents in either the **Herdr Desktop App (GUI)** or **Herdr TUI (Terminal)** with automated event delivery and hold guards. |
 | **`launcher`** | Adds a desktop shortcut pointing to `herdr-launch` (or `herdr-launch.ps1` on Windows) with live GUI / TUI switching | Picking any project across configured scan folders from a menu that launches or stops workspaces cleanly. |
 
@@ -108,7 +113,60 @@ In `base` mode, `SKILL.md` tells agents to skip `references/herdr-mode.md` and `
 
 ---
 
-## Quick Start
+## Token economy and local-first AI
+
+Parallel agent setups waste paid tokens in four predictable places: idle polling loops, full board history reread on every turn, huge test failure logs, and frontier calls spent on routine edits to a single file. `agent-inbox` cuts all four through opt-in CLI primitives that require no background proxy or extra daemon.
+
+| Layer | CLI & config | How it works |
+| --- | --- | --- |
+| **Single-turn push delivery** | `agent-inbox-notify` + `herdr-inbox-dispatch` | Replaces 90-second worker self-polling. Workers wake on an explicit `card-assigned` or `changes-requested` event, complete one card, send `review-ready` or `decision-required`, and end the turn. The dispatcher runs `/new` on fresh cards and `/compact` at 60%+ context (`lead`, `overseer`, and `root` are exempt by default via `HERDR_INBOX_RESET_EXEMPT`). |
+| **Economy worker runner** | [`agent-inbox-run`](skills/agent-inbox/references/economy.md) (`economy_workers=...`, `economy_local=yes`) | `preview` compares full board size against the trimmed packet before opting in. `start` claims the ready card and prints a <=6,000-char packet (scope, acceptance, latest review feedback, addressed notes) with old reports and board prose stripped. `inspect` serves 60-line excerpts, suppresses duplicate unchanged reads, and flags 15 inspections without an edit. `finish` runs the lane gate, compresses failure logs via [RTK](https://github.com/rtk-ai/rtk) or triages >4 KB logs locally, halts after 2 identical or 3 total gate failures, verifies real code diffs before scoped commit, and records telemetry in `.git/inbox-run/usage.jsonl`. |
+| **Local-first AI routing** | [`agent-inbox-route`](skills/agent-inbox/references/routing.md) (`.agent-inbox/router.json`) | Pairs an offline local lane (`omp-thinkingcap`, which pins `omp --offline` across `model`, `smol`, `slow`, and `plan`) with a frontier lane (`codex`, `cursor`, `claude`) per prefix. Small routine cards (`Owner: auto`, docs, unit tests, fixtures) route local; risk keywords (`auth`, `security`, `crypto`, `migration`, `concurrency`, `billing`), `>3` files, or `medium+` complexity route frontier. A busy or suspended local worker never spills over to a paid model. For **both** tiers, local Qwen + an uncommitted [Graphify](https://github.com/graphify-labs/graphify) AST mirror in `.git/inbox-run/graph/` attach a <=900-char implementation brief to the event. |
+| **Loopback failure diagnosis** | [`agent-inbox-diagnose`](skills/agent-inbox/references/economy.md#ask-thinkingcap-for-a-diagnosis) | Samples up to 16 KB from the head and tail of a card's latest failed gate (`<CARD-ID>`), any build log (`--log <path>`, even outside Git), or tracked working changes (`--diff`, excluding `.agent-inbox/`). Queries `127.0.0.1:8080/v1` (`thinkingcap-qwen4-35b-a3b` by default; override `local_port` or `local_model` for `llama.cpp` or `vLLM`) with reasoning-tag stripping and zero cloud fallback. |
+
+### Routing configuration and workflow
+
+Economy and routed lanes use the standard project helpers in `.agent-inbox/scripts/` (copied from `templates/scripts/*`) plus a lane gate in `.agent-inbox/lanes.conf` (for example `UI web` backed by `.agent-inbox/scripts/verify-web.sh`). Add `.agent-inbox/router.json` (see [`templates/router.json.example`](skills/agent-inbox/templates/router.json.example)) to pair local and frontier workers on a prefix:
+
+```json
+{
+  "overseer": "lead",
+  "implementation_style": "ponytail",
+  "worker_verbosity": "concise",
+  "command_compression": "rtk",
+  "lanes": {
+    "UI": { "local": "qwen", "frontier": "cursor", "roots": ["src/ui", "tests/ui"], "filter": "pytest" }
+  }
+}
+```
+
+Author cards with `Owner: auto`, `Complexity: small|medium|large`, and exact repo-relative `Files:` inside the lane's `roots`, then preview or dispatch:
+
+```bash
+# 1. Classify ready cards, preview the local ThinkingCap + Graphify brief, and dispatch
+#    (existing `agent-inbox-notify --to auto --kind card-assigned` calls route automatically too)
+agent-inbox-route --ready
+agent-inbox-route UI-142 --prepare
+agent-inbox-route UI-142 --send
+
+# 2. Preview packet savings or execute a bounded single-card worker turn
+agent-inbox-run preview UI-142 qwen
+agent-inbox-run start UI-142 qwen
+agent-inbox-run inspect UI-142 tests/ui/pagination.test.ts --line 1
+agent-inbox-run finish UI-142 qwen --summary "Reset page on filter." --to lead --local -- tests/ui/pagination.test.ts
+agent-inbox-run usage UI-142
+
+# 3. Run read-only local troubleshooting on a card failure, log file, or working diff
+agent-inbox-diagnose UI-142
+agent-inbox-diagnose --log build.log
+agent-inbox-diagnose --diff
+```
+
+See [skills/agent-inbox/references/economy.md](skills/agent-inbox/references/economy.md) for single-worker pilots and A/B token measurement, and [skills/agent-inbox/references/routing.md](skills/agent-inbox/references/routing.md) for two-tier local/frontier routing and recovery rules.
+
+---
+
+## Quick start
 
 ### 1. Install the unified `agent-inbox` skill
 
@@ -148,15 +206,15 @@ It writes every wired file in sync:
 agent-inbox-doctor
 ```
 
-Checks config, `AGENTS.md` lane table columns, `herdr.routes` matching lane IDs, CLI tools on `PATH`, and launcher registration.
+Checks config, `AGENTS.md` lane table columns, `herdr.routes` matching lane IDs, optional `economy_workers` and `router.json` gate/backend wiring, local endpoint settings, CLI tools on `PATH`, and launcher registration.
 
 ---
 
-## The 5 Skills
+## The five skills
 
 | Skill | Purpose |
 | --- | --- |
-| **[`skills/agent-inbox`](skills/agent-inbox/)** | Unified task board, mailbox, policy templates, `herdr` event dispatcher, `agent-inbox-init`, `agent-inbox-doctor`, and desktop Launcher TUI. |
+| **[`skills/agent-inbox`](skills/agent-inbox/)** | Unified task board, mailbox, policy templates, `herdr` event dispatcher, economy runner (`agent-inbox-run`), local-first router (`agent-inbox-route`), loopback diagnostics (`agent-inbox-diagnose`), `init`/`doctor`, and desktop Launcher TUI. |
 | **[`skills/docsmith`](skills/docsmith/)** | Evidence-backed manuals, technical guides, and operational docs with schema checks plus `scripts/prose_audit.py`. |
 | **[`skills/chatgpt-share-export`](skills/chatgpt-share-export/)** | Exports ChatGPT shared conversations (`chatgpt.com/share/...`) to local Markdown via Playwright. |
 | **[`skills/check-repos`](skills/check-repos/)** | Read-only fleet status (`check-all-repos.py`) across git state, `.agent-inbox/` queues, and active tests. |
@@ -166,7 +224,7 @@ Looking for complementary upstream tools (`SlopMonster`, `handoff`, `caveman`, `
 
 ---
 
-## Hard Rules and Anti-Rules
+## Hard rules
 
 Every initialized repo gets guardrails baked into `AGENTS.md` and `.agent-inbox/`:
 
@@ -182,18 +240,18 @@ Every initialized repo gets guardrails baked into `AGENTS.md` and `.agent-inbox/
 
 ---
 
-## Cross-Platform Support
+## Cross-platform support
 
 | Platform | Installer | Launcher TUI | Terminal auto-detection | Notes |
 | --- | --- | --- | --- | --- |
 | **Linux** | `./skills/agent-inbox/install.sh` | `herdr-launch` (`whiptail`) + `.desktop` entry | `ghostty`, `kitty`, `wezterm`, `alacritty`, `gnome-terminal` | Full native support. |
 | **macOS** | `./skills/agent-inbox/install.sh` | `herdr-launch` (`brew install newt`) + `~/Desktop/Herdr Launcher.command` | `Ghostty.app`, `iTerm.app`, `Terminal.app` | Verified on macOS 26.7.1 arm64 (Bash 3.2, Python 3.9). |
-| **Windows (native)** | `.\skills\agent-inbox\install.ps1 -Mode launcher` | `herdr-launch.ps1` (PowerShell 5.1/7+ TUI) + Desktop `.lnk` | `wt.exe` → `pwsh.exe` / `powershell.exe` fallback | Verified live on Windows 11. Core tools (`init`, `doctor`, `notify`, `prune`, `dispatch`, `herdr_project.py`) run natively via Python 3. |
-| **Windows (WSL2)** | `./skills/agent-inbox/install.sh` | Same as Linux | Same as Linux | Recommended when using `cursor-agent` or Linux sandboxing. |
+| **Windows (native)** | `.\skills\agent-inbox\install.ps1 -Mode launcher` | `herdr-launch.ps1` (PowerShell 5.1/7+ TUI) + Desktop `.lnk` | `wt.exe` → `pwsh.exe` / `powershell.exe` fallback | Verified live on Windows 11. Generates `.cmd` CLI shims in `~/.local/bin`; Python tools (`init`, `doctor`, `diagnose`, `notify`, `prune`, `dispatch`, `herdr_project.py`) run natively. |
+| **Windows (WSL2)** | `./skills/agent-inbox/install.sh` | Same as Linux | Same as Linux | Recommended when using `cursor-agent`, POSIX Bash project gates (`agent-inbox-run` / `route`), or Linux sandboxing. |
 
 **Windows CLI agent compatibility:** `claude`, `codex`, `omp`, and `agy` run **natively** on Windows (preferred). `cursor-agent` is officially recommended via **WSL2**. `agent-inbox-init` auto-detects installed CLI agents on `PATH` (including WinGet's `codex-*-pc-windows-msvc` binaries) and accepts any custom backend.
 
-## Build & Verify
+## Build and verify
 
 ```bash
 # Build distributable zips into dist/

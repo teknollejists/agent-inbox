@@ -1,0 +1,13 @@
+{
+  "overseer": "lead",
+  "implementation_style": "ponytail",
+  "worker_verbosity": "concise",
+  "command_compression": "rtk",
+  "duplicate_detection": true,
+  "stuck_detection": true,
+  "graphify": true,
+  "lanes": {
+    "UI": {"local": "qwen", "frontier": "cursor", "roots": ["src/ui", "tests/ui"], "filter": "pytest"},
+    "API": {"local": "qwen", "frontier": "codex", "roots": ["src/api", "tests/api"], "filter": "pytest"}
+  }
+}

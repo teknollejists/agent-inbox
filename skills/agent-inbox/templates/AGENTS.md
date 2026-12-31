@@ -22,8 +22,8 @@ assumes a specific vendor; owners are labelled at task-creation time via the car
    worker.
 2. **The card `Status:` field is the automation source of truth** (`next-ready` reads it, not
    the board table). Only the scripts flip it — never hand-edit status.
-3. **Only pick from `next-ready.sh <PREFIX>`'s `START` list** (todo + deps in `done/`). Never
-   scan or pick by number — that is how a worker "gets ahead" and runs unapproved work.
+3. Check the assigned ID once. New cards must be in the lane's `START` list.
+   Only resume a requested fix for a card you own.
 4. **Workers hand back; only the overseer closes.** Worker sets `review` (`handback.sh`) and
    NEVER moves a card to `done/`. A card in `done/` is the ONLY "approved" signal.
 5. **Green before hand-back.** Run the lane gate (`verify.sh <gate>`); evidence in the Report.
@@ -31,9 +31,8 @@ assumes a specific vendor; owners are labelled at task-creation time via the car
 7. **Commit only via the scripts** (git lives inside them → no prompts, stable strings).
    Workers commit their code at `handback`; the overseer commits board moves at `close`.
 
-## The loop
+## Delivery
 
-- **Worker:** `next-ready → claim → build → verify → handback`, then loop; never idle (if no
-  `START`, wait ~90s, re-run).
-- **Overseer:** Monitor `watch-inbox-full.sh`; on `REVIEW-READY` spawn an `inbox-reviewer`
-  subagent and keep working; it accepts/rejects autonomously. See `OVERSEER.md`.
+- Workers handle one assignment and end the turn after handback or escalation. Never poll.
+- In Herdr or launcher mode use `agent-inbox-notify` for assignments, handbacks and
+  blockers. In base mode prompt workers directly. See `README.md` and `OVERSEER.md`.

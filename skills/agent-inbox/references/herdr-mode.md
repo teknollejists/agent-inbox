@@ -37,6 +37,34 @@ Load this reference **only** when `.agent-inbox/config` sets `mode=herdr` or `mo
 ## Dispatcher & Context Management
 
 - `herdr-inbox-dispatch` watches `events/pending/` and delivers events when the target pane is `idle` or `done`.
-- `HERDR_INBOX_RESET_EXEMPT`: space-separated lane IDs exempt from automatic `/new` on new cards (default: empty, e.g. `HERDR_INBOX_RESET_EXEMPT="lead"`).
+- `HERDR_INBOX_RESET_EXEMPT`: comma- or space-separated lane IDs exempt from automatic `/new` and `/compact` (default: `overseer,root,lead`).
 - `HERDR_INBOX_COMPACT_PCT`: context % threshold triggering `/compact` before `changes-requested` / `work-request` (default: `60`).
 - Use `herdr-inbox-prune` periodically to archive stale processed/pending events.
+
+## Optional local coding teammate
+
+Use the `omp-thinkingcap` backend for a dedicated worker on a newly launched
+Herdr workspace. Example row for a project with an unowned test directory:
+
+```md
+| qwen | omp-thinkingcap | QW cards, tests/cart/** only | yes |
+```
+
+Add the row to the active lanes in `.agent-inbox/AGENTS.md` only after checking
+ownership. Map `QW` to an existing test gate in `lanes.conf`, set card Owner to
+`qwen`, and address assignments to `qwen`. Use the existing lane routing convention.
+For the optional compact workflow, include `qwen` in `economy_workers`.
+Existing open workspaces may be focused without adding panes.
+
+The profile runs OMP with `--offline` and selects
+`llamacpp/thinkingcap-qwen4-35b-a3b` across all four OMP model roles (`model`,
+`smol`, `slow`, and `plan`). The matching OMP provider must already be configured. Offline restricts
+OMP auxiliary provider selection, not shell tools or network access. Other
+OMP and Cursor lanes keep their normal settings.
+
+Give Qwen independently testable cards with a narrow file scope. Keep concurrent
+Cursor edits disjoint. Require the usual verification and independent review.
+If the same failure persists after one targeted retry, hand the evidence to
+the overseer for reassignment. Do not silently move work to a paid model.
+See [local diagnostics](economy.md#ask-thinkingcap-for-a-diagnosis) for a
+separate way to ask Qwen about a failure without assigning a coding card.

@@ -172,8 +172,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--message", required=True, help="Event message text")
     args = parser.parse_args(argv)
 
+    inbox = Path(args.inbox).resolve()
+    if (args.kind in ("card-assigned", "changes-requested") and inbox.name == ".agent-inbox"
+            and (inbox / "router.json").is_file()):
+        from inbox_policy import policy
+        prev_cwd = Path.cwd()
+        try:
+            os.chdir(inbox.parent)
+            if policy(args.card):
+                from inbox_route import route, state_dir
+                route(args.card, state_dir(), send=True, recipient=args.recipient,
+                      kind=args.kind, message=args.message)
+                return 0
+        finally:
+            os.chdir(prev_cwd)
+    if args.recipient == "auto":
+        raise SystemExit("agent-inbox-notify: '--to auto' requires a matching lane in .agent-inbox/router.json")
     path = create_event(
-        inbox=Path(args.inbox),
+        inbox=inbox,
         recipient=args.recipient,
         kind=args.kind,
         message=args.message,

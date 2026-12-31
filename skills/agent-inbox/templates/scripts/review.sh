@@ -7,7 +7,7 @@ set -uo pipefail
 . "$(dirname "$0")/_lib.sh"
 ID="${1:?usage: review.sh <CARD-ID>}"
 cd "$(repo_root)" || exit 1
-CARD=$(ls .agent-inbox/tasks/${ID}*.md 2>/dev/null | head -1)
+CARD="$(card_path "$ID")"
 echo "=== card $ID ==="
 [ -n "$CARD" ] && grep -m1 -iE 'status:' "$CARD" || echo "(no open card $ID — may be closed already)"
 echo "=== working tree (excl .agent-inbox) ==="

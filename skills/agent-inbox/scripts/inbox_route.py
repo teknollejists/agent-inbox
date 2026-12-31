@@ -1,0 +1,147 @@
+"""Preview or dispatch a ready card through its configured local/frontier pair."""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from herdr_project import local_omp_cmd, parse_active_lanes
+from inbox_context import digest, fingerprint, prepare
+from inbox_local import local_endpoint
+from inbox_notify import create_event, find_primary_worktree, is_suspended, load_routes
+from inbox_policy import choose, history, policy, scope, value
+from inbox_run import BOX, ID, field, git, lock, lookup, packet, ready_card, record, require
+
+
+def check_available(card, worker, files, state):
+    for path in (BOX / "tasks").glob("*.md"):
+        match = re.match(rf"({ID})(?:-|$)", path.stem)
+        if not match or match[1] == card:
+            continue
+        text = path.read_text(encoding="utf8")
+        status = value(text, "Status")
+        if status == "todo":
+            last = next((r for r in reversed(list(history(state, match[1]))) if r["action"] == "route"), None)
+            if not last or last["signature"] != digest(text.encode()):
+                continue
+        elif status not in ("in-progress", "changes-requested", "review", "blocked"):
+            continue
+        if status != "review":
+            require(value(text, "Owner") != worker, f"{worker} already has {match[1]}")
+        claimed = {x.strip() for x in value(text, "Files").split(",")}
+        if match[1].split("-")[0] == card.split("-")[0]:
+            require("" not in claimed, f"Unknown file scope on {match[1]}")
+        require(not claimed.intersection(files), f"File conflict with {match[1]}")
+
+
+def plan(card, state, recipient=None, kind=None):
+    require(re.fullmatch(ID, card), "Expected PREFIX-123")
+    lane = policy(card)
+    require(lane, f"No router policy for {card}")
+    path = lookup("tasks", card)
+    text = path.read_text(encoding="utf8")
+    ready_card(card, path, text)
+    event = "card-assigned" if field(text, "Status") == "todo" else "changes-requested"
+    require(not kind or kind == event, "Wrong event for current card status")
+    files = scope(text, lane)
+    worker, reason = choose(text, lane, files)
+    require(recipient in (None, "auto", worker), f"Expected recipient {worker}")
+    active = dict(parse_active_lanes(BOX / "AGENTS.md"))
+    aliases = load_routes(BOX)
+    target = aliases.get(worker, worker)
+    require(target == worker, "Router requires canonical worker IDs, not aliases")
+    require(target in active and not is_suspended(BOX, worker), f"{worker} inactive or suspended")
+    expected_local = local_omp_cmd(local_endpoint(BOX)[0])
+    require((worker == lane["local"]) == (active[target] == expected_local), "Worker backend mismatch")
+    require(worker != lane["frontier"] or active[target] != "omp", "Use a distinct frontier backend")
+    bound = re.sub(r"(?im)^((?:- +|\*\*)?Owner:(?:\*\*)?[ \t]*)auto[ \t]*$",
+                   lambda m: m[1]+worker, text, count=1)
+    require(field(bound, "Owner") == worker, "Cannot bind owner")
+    signature = digest(bound.encode())
+    routes = [r for r in history(state, card) if r["action"] == "route"]
+    require(not routes or routes[-1]["signature"] != signature, "Already dispatched this card revision")
+    if lane["stuck_detection"] and event == "changes-requested":
+        same_worker = 0
+        for row in reversed(routes):
+            if row["worker"] != worker:
+                break
+            same_worker += 1
+        require(same_worker < 3, "Two revisions exhausted. Overseer must split or explicitly reassign.")
+    check_available(card, worker, files, state)
+    board = (BOX / "STATUS.md").read_text(encoding="utf8")
+    return dict(worker=worker, reason=reason, path=path, text=text, bound=bound, signature=signature,
+                event=event, files=files, lane=lane, body=packet(bound, board, card, worker),
+                sources=fingerprint(files))
+
+
+def route(card, state, send=False, preview=False, recipient=None, kind=None, message=""):
+    info = plan(card, state, recipient, kind)
+    worker, lane = info["worker"], info["lane"]
+    print(f"{card} -> {worker} ({info['reason']})")
+    if not (send or preview):
+        return
+    if send:
+        require(os.getenv("HERDR_AGENT_INBOX_EVENTS") == "1", "Enable HERDR_AGENT_INBOX_EVENTS=1 first")
+    brief, metrics = prepare(state, info["body"] + "\n" + message[:1000], info["files"],
+                             lane["graph_roots"], lane["graphify"])
+    if not send:
+        print(f"{metrics['source']} [{metrics['graph']}] {brief}")
+        return
+    with lock(state):
+        require(plan(card, state, recipient, kind) == info, "Assignment changed during preparation. Retry.")
+        path = info["path"]
+        if info["bound"] != info["text"]:
+            path.write_text(info["bound"], encoding="utf8")
+        try:
+            context = f"Local context ({metrics['source']}, advisory only): {brief}"
+            event = create_event(BOX, worker, info["event"], "\n".join(filter(None, [message, context])), card)
+        except (OSError, SystemExit):
+            if path.read_text(encoding="utf8") == info["bound"]:
+                path.write_text(info["text"], encoding="utf8")
+            raise
+        record(state, card, "route", worker=worker, event=event.name, signature=info["signature"],
+               files=info["sources"], reason=info["reason"], **metrics)
+        print(f"{event} ({metrics['source']}, graph={metrics['graph']})")
+
+
+def state_dir():
+    require(BOX.is_dir() and find_primary_worktree(BOX.resolve()) == Path.cwd().resolve(), "Use the primary repo root")
+    state = Path(git("rev-parse", "--absolute-git-dir")) / "inbox-run"
+    state.mkdir(exist_ok=True)
+    return state
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, prog="agent-inbox-route")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("card", nargs="?")
+    target.add_argument("--ready", action="store_true", help="One pass over configured ready cards")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--send", action="store_true", help="Prepare with Qwen, bind owner and notify")
+    mode.add_argument("--prepare", action="store_true", help="Preview Qwen brief without dispatch")
+    args = parser.parse_args()
+    state = state_dir()
+    if args.card:
+        return route(args.card, state, args.send, args.prepare)
+    queue = []
+    for path in sorted((BOX / "tasks").glob("*.md")):
+        match = re.match(rf"({ID})(?:-|$)", path.stem)
+        if match and policy(match[1]):
+            text = path.read_text(encoding="utf8")
+            status = value(text, "Status")
+            if status in ("todo", "changes-requested"):
+                queue.append((status != "changes-requested", value(text, "Priority") or "P2", match[1]))
+    for _, _, card in sorted(queue):
+        try:
+            route(card, state, args.send, args.prepare)
+        except SystemExit as exc:
+            print(f"{card} skipped: {exc}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc))

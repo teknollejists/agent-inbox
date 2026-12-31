@@ -101,6 +101,20 @@ class TestInboxCore(unittest.TestCase):
             self.assertEqual(len(moved), 2)
             self.assertEqual(sum(p.exists() for p in (ev_old, ev_new)), 1)
 
+    def test_economy_prompt_only_for_enabled_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = Path(tmp)
+            event = box / "events/pending/evt.md"
+            def prompt(kind="card-assigned", who="dev"):
+                return inbox_dispatch.delivery_prompt(event, "evt", who, kind, "UI-1")
+
+            self.assertNotIn("agent-inbox-run", prompt())
+            (box / "config").write_text("economy_workers=dev, ui\n")
+            self.assertIn("agent-inbox-run start UI-1 dev", prompt())
+            self.assertIn("agent-inbox-run start UI-1 ui", prompt("changes-requested", "ui"))
+            self.assertNotIn("agent-inbox-run", prompt("review-ready"))
+            self.assertNotIn("agent-inbox-run", prompt(who="dev2"))
+
     def test_ctx_pct_parsing(self) -> None:
         self.assertEqual(inbox_dispatch.parse_ctx_pct("152k / 256k tokens"), 59)
         self.assertEqual(inbox_dispatch.parse_ctx_pct("line1\nline2\nstatus 42% ctx"), 42)
@@ -158,6 +172,9 @@ if args[:2] == ["agent", "get"]:
             repo_base = Path(tmp) / "base"
             repo_base.mkdir()
             inbox_init.init_repo(repo_base, mode="base", project_name="demo-base", lab_enabled="no", non_interactive=True)
+            rules = (repo_base / ".agent-inbox" / "AGENTS.md").read_text()
+            self.assertIn("Do not poll", rules)
+            self.assertIn("direct prompts", rules)
             errs, warns = inbox_doctor.check_repo(repo_base)
             self.assertEqual(errs, 0)
             self.assertEqual(warns, 0)
@@ -173,9 +190,33 @@ if args[:2] == ["agent", "get"]:
                 register_launcher="no",
                 non_interactive=True,
             )
+            rules = (repo_herdr / ".agent-inbox" / "AGENTS.md").read_text()
+            self.assertIn("Do not poll", rules)
+            self.assertIn("agent-inbox-notify", rules)
             errs, _ = inbox_doctor.check_repo(repo_herdr)
             self.assertEqual(errs, 0)
             self.assertTrue((repo_herdr / ".agent-inbox" / "LAB-SMOKE-GATE.md").is_file())
+
+            # Doctor catches router.json / economy_workers missing project scripts & lanes.conf, then passes once wired.
+            h_box = repo_herdr / ".agent-inbox"
+            (h_box / "AGENTS.md").write_text(
+                "# Agent Inbox\n\n| Agent id | Behind it | Role & scope | Active |\n| --- | --- | --- | --- |\n"
+                "| lead | claude | Review | yes |\n| dev | cursor | UI | yes |\n| qwen | omp-thinkingcap | Local | yes |\n",
+                encoding="utf-8",
+            )
+            (h_box / "herdr.routes").write_text("lead=lead\ndev=dev\nqwen=qwen\n", encoding="utf-8")
+            (h_box / "router.json").write_text(
+                json.dumps({"overseer": "lead", "lanes": {"UI": {"local": "qwen", "frontier": "dev", "roots": ["src/ui"]}}}),
+                encoding="utf-8",
+            )
+            import shutil
+            errs_missing, _ = inbox_doctor.check_repo(repo_herdr)
+            self.assertGreater(errs_missing, 0)
+            shutil.copytree(Path(__file__).resolve().parents[1] / "templates" / "scripts", h_box / "scripts")
+            (h_box / "lanes.conf").write_text("UI web\n", encoding="utf-8")
+            (h_box / "scripts" / "verify-web.sh").write_text("exit 0\n", encoding="utf-8")
+            errs_wired, _ = inbox_doctor.check_repo(repo_herdr)
+            self.assertEqual(errs_wired, 0)
             self.assertTrue((repo_herdr / ".agent-inbox" / "herdr.routes").is_file())
 
     def test_hud_stats_and_frame_render(self) -> None:

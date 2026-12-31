@@ -14,7 +14,7 @@ flip_board_row "$ID" review
 SCOPED_PATHS=("$CARD")
 [ -f "$(inbox_root)/STATUS.md" ] && SCOPED_PATHS+=("$(inbox_root)/STATUS.md")
 SCOPED_PATHS+=("$@")
-commit_scoped "Handback $ID: $(card_title "$CARD")" "${SCOPED_PATHS[@]}"
+commit_scoped "Handback $ID: $(card_title "$CARD")" "${SCOPED_PATHS[@]}" || exit 1
 # Warn if the commit was board-only (no code file) — worker forgot to pass changed paths.
 if ! git -C "$(repo_root)" show --name-only --format= HEAD 2>/dev/null | grep -qvE '^\.agent-inbox/'; then
   echo "WARN $ID: no code file committed — pass your changed paths explicitly (handback.sh $ID path...)."

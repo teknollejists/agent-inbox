@@ -22,13 +22,12 @@ truth: the per-card `Status:` field. One card per slice in `tasks/`; accepted ca
 `Status:` field drives automation** (`next-ready` reads it, not the STATUS.md prose). Only the
 scripts flip it (format-agnostic: `- Status:` / `**Status:**` / `Status:`).
 
-## Worker operating rule (standing) — any implementing agent
+## One assignment per worker turn
 
-At **every task boundary**, loop:
-
-1. `bash .agent-inbox/scripts/next-ready.sh <YOUR-PREFIX>`. Fix any `CHANGES-REQUESTED` card
-   first; else take the top `START` (your lane or the `SHARED POOL`). **Only pick from
-   `START`** — its deps are all in `done/`, so you can't get ahead of an unapproved dep.
+1. On dispatch or a direct prompt, check the assigned ID once with
+   `bash .agent-inbox/scripts/next-ready.sh <YOUR-PREFIX>`. Require `START` for new
+   work or `FIX` for a requested revision you own. Check the canonical card and lane.
+   If stale or ineligible, stop. Never substitute another ID.
 2. `bash .agent-inbox/scripts/claim.sh <ID>` (sets `in-progress`).
 3. Implement ONLY the card's Scope; stay in your lane's paths.
 4. Gate: `bash .agent-inbox/scripts/verify.sh <gate>` (+ any live-verify the card lists); fill
@@ -36,17 +35,14 @@ At **every task boundary**, loop:
 5. `bash .agent-inbox/scripts/handback.sh <ID> <the files you changed>` — sets `review` and
    commits ONLY those files + the card/report (never `git add -A`). List every path you
    changed. Do **NOT** move the card to `done/` — the overseer accepts it.
-6. Blocked/ambiguous → `>>> For overseer` note in STATUS.md, pick the next `START`, never idle.
-7. **Loop.** If no `START`, wait ~90s and re-run — new cards land as the overseer accepts deps.
-   This self-poll is YOUR loop; a background bash process cannot drive you.
+6. In Herdr or launcher mode, send `review-ready` to the overseer via
+   `agent-inbox-notify` after successful handback. If blocked, record a
+   `>>> For overseer` note and send `decision-required` instead. In base mode
+   report directly. End the turn. Do not poll or claim another card.
 
-Never edit `.agent-inbox/**` except your card's Status (via the scripts) + its Report.
+## Overseer flow
 
-## Overseer flow — see `OVERSEER.md`
-
-Arm `watch-inbox-full.sh` under a persistent Monitor; on each `REVIEW-READY` spawn an
-`inbox-reviewer` subagent and keep working — it runs the gate and `close.sh`/`reject.sh`
-autonomously. That is how the overseer stays responsive **while doing its own lane's work**.
+See `OVERSEER.md` for review and dispatch after acceptance or rejection.
 
 ## Scripts
 

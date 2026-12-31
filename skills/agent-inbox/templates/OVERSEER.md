@@ -7,7 +7,12 @@ background review subagent so a review never blocks your coding.
 Harness-agnostic in intent; the concrete tool names below are Claude Code's. Any harness that
 can (a) watch a file-emitting process and (b) spawn a background worker can do the same.
 
-## 1. Arm the watcher (once per session)
+## 1. Choose one review trigger
+
+Herdr or launcher: use `review-ready` events from workers. Check the card still
+needs review and skip duplicate deliveries. Handle `decision-required` blockers directly.
+
+Base mode: use direct handbacks or the following optional watcher.
 
 Run `watch-inbox-full.sh` under a **persistent background monitor** (Claude Code: the
 **Monitor** tool, `persistent: true`). It emits one line when a card enters `in-progress`
@@ -28,8 +33,7 @@ Agent(subagent_type: "inbox-reviewer", prompt: "review <card-id>")   # backgroun
 
 The `inbox-reviewer` subagent (`.claude/agents/inbox-reviewer.md`) runs `review.sh` →
 `close.sh` (accept) or `reject.sh` (reject), autonomously, with all commands pre-approved. You
-keep coding. Its one-line result arrives as a task notification — glance at it, no action
-needed unless it rejected something you want to re-spec.
+keep coding. When the result arrives, follow step 4.
 
 - **Spawn fresh per hand-back** (one subagent per card). They only commit their card + the
   board, so parallel reviews rarely conflict; if two collide on a board commit, the loser's
@@ -44,20 +48,12 @@ Between hand-backs, work your own cards exactly like a worker: `next-ready.sh <Y
 `inbox-reviewer` too (or, if you're confident, self-close — but prefer the subagent so the gate
 is always independently run).
 
-## 4. Keep workers un-stuck
+## 4. Deliver the next assignment
 
-- When you (or a reviewer) **accept** a card, that unblocks the next card for its lane. If the
-  worker polls `next-ready` it will find it — but also drop a fresh `>>> For <worker>` note in
-  `STATUS.md` on accept if that worker only wakes on notes (some IDE agents do). The
-  `close.sh` accept + a note is belt-and-suspenders.
-- File follow-up cards as `todo` the moment a dependency lands, so a worker's `next-ready` is
-  never empty while there is work to queue.
+Workers end their turns after handback or escalation. After rejection send
+`changes-requested` to the original worker with the card ID. After acceptance check
+`next-ready.sh <PREFIX>` once and assign an eligible `START` card to an available
+worker with `card-assigned`. Do the same when new work becomes ready. If none is ready,
+wait for a new event. Board edits alone do not wake workers.
 
-## Anti-patterns (these caused the stalls)
-
-- ❌ Reviewing hand-backs inline while you have your own work queued → review latency spikes →
-  workers starve. Always spawn the subagent.
-- ❌ Relying on a detached bash "watcher" to make a WORKER act — a background shell can log
-  `next-ready` but cannot drive another agent's loop. Workers self-drive (README); the bash
-  watcher is only YOUR Monitor feed.
-- ❌ Hand-editing a card's `Status:` — use the scripts (format-agnostic, board-synced).
+Use `agent-inbox-notify` in Herdr or launcher mode and direct prompts in base mode.

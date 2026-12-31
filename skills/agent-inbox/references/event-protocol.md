@@ -28,11 +28,13 @@ Required fields:
 `decision-required`, `work-request`, and `delivery-test`. A worker sends
 `review-ready` only after its normal handback reaches `review`, and sends
 `decision-required` only after recording its normal card/board escalation.
-When its normal lane query has no `START` item and it has no active card, it
-may send one `work-request` per idle period. These events normally address
-`overseer`; a work request never authorizes self-assignment. Recipients must
-read the event, then the cited card and `STATUS.md`, and follow normal Agent
-Inbox rules before acting.
+Workers handle one assignment per turn. After handback or escalation, end the
+turn. Never poll or automatically pick another card. The overseer explicitly
+sends `card-assigned` for new work or `changes-requested` for a revision.
+An idle worker may send one `work-request` per idle period, then stop.
+A work request never authorizes self-assignment. Read the event and follow normal Agent Inbox rules. For
+[economy workers](economy.md) use the card and board packet, expanding when needed.
+Other recipients read the cited card and `STATUS.md`.
 
 Delivery is at-least-once. The dispatcher de-duplicates event IDs locally;
 deleting its local state may redeliver pending events. The event files remain

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 from pathlib import Path
+
+from inbox_local import local_endpoint
 
 LANE_HEADER_RE = re.compile(r"^\|\s*Agent id\s*\|.*\|\s*Active\s*\|", re.M)
 
@@ -18,18 +21,18 @@ def herdr_launch_config_path() -> Path:
     return base / "herdr-launch" / "config.json"
 
 
-def parse_lanes(agents_md: Path) -> list[str]:
-    lanes: list[str] = []
+def parse_lanes(agents_md: Path) -> list[tuple[str, str, str]]:
+    lanes: list[tuple[str, str, str]] = []
     for line in agents_md.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("|"):
             continue
-        parts = [p.strip() for p in line.split("|")]
-        if len(parts) < 3:
+        parts = [p.strip().strip("`") for p in line.split("|")]
+        if len(parts) < 5:
             continue
-        lid = parts[1]
+        lid, behind, active = parts[1], parts[2].lower(), parts[-2].lower()
         if not lid or lid == "Agent id" or re.match(r"^-+$", lid):
             continue
-        lanes.append(lid)
+        lanes.append((lid, behind, active))
     return lanes
 
 
@@ -69,6 +72,8 @@ def check_repo(repo: Path) -> tuple[int, int]:
 
     mode = "base"
     lab = "no"
+    economy_workers: list[str] = []
+    economy_local = "no"
     cfg = inbox / "config"
     if cfg.is_file():
         for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -76,6 +81,10 @@ def check_repo(repo: Path) -> tuple[int, int]:
                 mode = line.split("=", 1)[1].strip() or "base"
             elif line.startswith("lab="):
                 lab = line.split("=", 1)[1].strip() or "no"
+            elif line.startswith("economy_workers="):
+                economy_workers = [w.strip() for w in line.split("=", 1)[1].split(",") if w.strip()]
+            elif line.startswith("economy_local="):
+                economy_local = line.split("=", 1)[1].strip() or "no"
         ok(f"config loaded (mode={mode}, lab={lab})")
     else:
         warn("missing .agent-inbox/config (assuming mode=base)")
@@ -86,14 +95,20 @@ def check_repo(repo: Path) -> tuple[int, int]:
     else:
         warn("root AGENTS.md missing or does not link to .agent-inbox/AGENTS.md")
 
+    lane_rows: list[tuple[str, str, str]] = []
     lane_ids: list[str] = []
+    active_backends: dict[str, str] = {}
     if agents_md.is_file():
         text = agents_md.read_text(encoding="utf-8", errors="replace")
         if LANE_HEADER_RE.search(text):
             ok("AGENTS.md lane table header has Agent id ... Active columns")
         else:
             fail("AGENTS.md lane table missing required 'Agent id | ... | Active' columns")
-        lane_ids = parse_lanes(agents_md)
+        lane_rows = parse_lanes(agents_md)
+        lane_ids = [lid for lid, _, _ in lane_rows]
+        active_backends = {
+            lid: behind for lid, behind, active in lane_rows if active in ("yes", "true", "1", "y")
+        }
         if lane_ids:
             ok(f"parsed {len(lane_ids)} lane(s): {' '.join(lane_ids)}")
         else:
@@ -127,6 +142,82 @@ def check_repo(repo: Path) -> tuple[int, int]:
     if mode == "launcher":
         cfg_json = herdr_launch_config_path()
         ok(f"herdr-launch config exists ({cfg_json})") if cfg_json.is_file() else warn(f"herdr-launch config not found ({cfg_json})")
+
+    router_file = inbox / "router.json"
+    needs_helpers = bool(economy_workers) or router_file.is_file()
+    if needs_helpers:
+        scripts_dir = inbox / "scripts"
+        lanes_conf = inbox / "lanes.conf"
+        if (scripts_dir / "claim.sh").is_file() and (scripts_dir / "handback.sh").is_file() and (scripts_dir / "verify.sh").is_file():
+            ok(".agent-inbox/scripts/ helpers present for economy/router workflow")
+        else:
+            fail("economy/router workflow requires .agent-inbox/scripts/ (copy templates/scripts/*)")
+        if lanes_conf.is_file():
+            ok(".agent-inbox/lanes.conf exists")
+        else:
+            fail("economy/router workflow requires .agent-inbox/lanes.conf")
+
+    for worker in economy_workers:
+        if worker in active_backends:
+            ok(f"economy_workers entry '{worker}' matches active lane")
+        else:
+            warn(f"economy_workers entry '{worker}' is not an active lane in AGENTS.md")
+
+    uses_local_llm = (
+        economy_local == "yes"
+        or router_file.is_file()
+        or any("omp-thinkingcap" in behind for behind in active_backends.values())
+    )
+    if uses_local_llm:
+        try:
+            lmodel, lport = local_endpoint(inbox)
+            ok(f"local endpoint config valid (127.0.0.1:{lport}, model={lmodel})")
+        except ValueError as exc:
+            fail(f"invalid local endpoint setting: {exc}")
+
+    if router_file.is_file():
+        try:
+            rdata = json.loads(router_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            fail(f"invalid router.json: {exc}")
+            rdata = None
+        if isinstance(rdata, dict):
+            overseer = rdata.get("overseer")
+            rlanes = rdata.get("lanes")
+            if not isinstance(overseer, str) or overseer not in active_backends:
+                fail(f"router.json overseer {overseer!r} must be an active lane in AGENTS.md")
+            if not isinstance(rlanes, dict) or not rlanes:
+                warn("router.json has no configured lanes")
+            else:
+                conf_gates: dict[str, str] = {}
+                if (inbox / "lanes.conf").is_file():
+                    for rline in (inbox / "lanes.conf").read_text(encoding="utf-8", errors="replace").splitlines():
+                        cols = rline.split()
+                        if len(cols) >= 2 and not cols[0].startswith("#"):
+                            conf_gates[cols[0]] = cols[1]
+                for prefix, entry in rlanes.items():
+                    if not isinstance(entry, dict):
+                        fail(f"router.json lane {prefix} must be an object")
+                        continue
+                    loc = entry.get("local")
+                    front = entry.get("frontier")
+                    roots = entry.get("roots")
+                    if not (isinstance(loc, str) and isinstance(front, str) and len({overseer, loc, front}) == 3):
+                        fail(f"router.json lane {prefix} needs distinct overseer, local, and frontier IDs")
+                    else:
+                        if loc not in active_backends or "omp-thinkingcap" not in active_backends.get(loc, ""):
+                            fail(f"router.json lane {prefix} local worker '{loc}' must be active with omp-thinkingcap backend")
+                        if front not in active_backends or active_backends.get(front) in ("omp", "omp-thinkingcap"):
+                            fail(f"router.json lane {prefix} frontier worker '{front}' must be active on a distinct frontier backend")
+                    if not isinstance(roots, list) or not roots or not all(isinstance(r, str) and r.strip() for r in roots):
+                        fail(f"router.json lane {prefix} requires non-empty repo-relative roots")
+                    gate = conf_gates.get(prefix)
+                    if not gate:
+                        fail(f"router.json lane {prefix} has no gate mapped in .agent-inbox/lanes.conf")
+                    elif gate != "all" and not (inbox / "scripts" / f"verify-{gate}.sh").is_file():
+                        fail(f"router.json lane {prefix} gate '{gate}' missing .agent-inbox/scripts/verify-{gate}.sh")
+                    else:
+                        ok(f"router.json lane {prefix} ({loc} / {front} -> gate {gate}) verified")
 
     if lab == "yes":
         ok("LAB-SMOKE-GATE.md present") if (inbox / "LAB-SMOKE-GATE.md").is_file() else warn("lab=yes but LAB-SMOKE-GATE.md missing")

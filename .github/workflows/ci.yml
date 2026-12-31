@@ -23,7 +23,7 @@ jobs:
         run: python -B -m unittest discover -s skills/docsmith/tests -q
       - name: Check Bash 3.2/5.x syntax on POSIX
         if: runner.os != 'Windows'
-        run: /bin/bash -n build.sh skills/agent-inbox/install.sh skills/agent-inbox/scripts/agent-inbox-init skills/agent-inbox/scripts/agent-inbox-doctor skills/agent-inbox/scripts/agent-inbox-notify skills/agent-inbox/scripts/herdr-inbox-dispatch skills/agent-inbox/scripts/herdr-inbox-prune skills/agent-inbox/scripts/herdr-launch skills/agent-inbox/scripts/herdr-project skills/agent-inbox/scripts/herdr-stop skills/agent-inbox/templates/scripts/*.sh skills/agent-inbox/tests/no-project-leaks.test.sh
+        run: /bin/bash -n build.sh skills/agent-inbox/install.sh skills/agent-inbox/scripts/agent-inbox-init skills/agent-inbox/scripts/agent-inbox-doctor skills/agent-inbox/scripts/agent-inbox-notify skills/agent-inbox/scripts/agent-inbox-hud skills/agent-inbox/scripts/agent-inbox-run skills/agent-inbox/scripts/agent-inbox-route skills/agent-inbox/scripts/agent-inbox-diagnose skills/agent-inbox/scripts/herdr-inbox-dispatch skills/agent-inbox/scripts/herdr-inbox-prune skills/agent-inbox/scripts/herdr-launch skills/agent-inbox/scripts/herdr-project skills/agent-inbox/scripts/herdr-stop skills/agent-inbox/templates/scripts/*.sh skills/agent-inbox/tests/no-project-leaks.test.sh
 
   shell-and-dispatch:
     runs-on: ubuntu-latest
@@ -35,7 +35,7 @@ jobs:
       - name: Project leak scan
         run: bash skills/agent-inbox/tests/no-project-leaks.test.sh
       - name: Shell syntax checks
-        run: bash -n build.sh skills/agent-inbox/install.sh skills/agent-inbox/scripts/agent-inbox-init skills/agent-inbox/scripts/agent-inbox-doctor
+        run: bash -n build.sh skills/agent-inbox/install.sh skills/agent-inbox/scripts/agent-inbox-init skills/agent-inbox/scripts/agent-inbox-doctor skills/agent-inbox/scripts/agent-inbox-run skills/agent-inbox/scripts/agent-inbox-route skills/agent-inbox/scripts/agent-inbox-diagnose
       - name: Dispatcher integration tests
         run: node --test skills/agent-inbox/tests/dispatcher.test.cjs
       - name: Build skill bundles

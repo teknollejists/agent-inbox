@@ -7,11 +7,19 @@
 inbox_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }   # -> .agent-inbox
 repo_root()  { cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd; } # -> repo root
 
-# card_path <ID> — first matching OPEN card in tasks/ (echoes path, empty if none).
-card_path() { ls "$(inbox_root)"/tasks/*"$1"*.md 2>/dev/null | head -1; }
+# card_path <ID> — exact matching OPEN card in tasks/ (<ID>.md or <ID>-*.md; empty if none or ambiguous).
+card_path() {
+  local d="$(inbox_root)/tasks" hit="" f
+  for f in "$d/$1.md" "$d/$1"-*.md; do
+    [ -f "$f" ] || continue
+    [ -z "$hit" ] || return 1
+    hit="$f"
+  done
+  [ -n "$hit" ] && printf '%s\n' "$hit"
+}
 
 # card_title <file> — H1 title with the leading "ID — " stripped.
-card_title() { sed -E 's/^# +([A-Z]+-[0-9]+ +[—-] +)?//' <(grep -m1 '^# ' "$1"); }
+card_title() { sed -E 's/^# +([A-Z][A-Z0-9]*-[0-9]+ +[—-] +)?//' <(grep -m1 '^# ' "$1"); }
 
 # set_status <file> <new> — flip the card's Status value in place, preserving its marker.
 set_status() {

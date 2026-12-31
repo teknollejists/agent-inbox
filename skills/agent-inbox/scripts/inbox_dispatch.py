@@ -30,6 +30,27 @@ CTX_FRACTION_RE = re.compile(r"(\d+(?:\.\d+)?)[kK]\s*/\s*(\d+(?:\.\d+)?)[kK]")
 CTX_PCT_RE = re.compile(r"(\d{1,3})%")
 
 
+def delivery_prompt(ev: Path, event_id: str, recipient: str, kind: str, card: str) -> str:
+    prompt = f"Agent Inbox event {event_id} for {recipient}. Read {ev}"
+    if kind not in ("card-assigned", "changes-requested") or not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", card):
+        return prompt
+    box = ev.parents[2]
+    try:
+        config = (box / "config").read_text(encoding="utf8") if (box / "config").exists() else ""
+        router = box / "router.json"
+        routed = router.is_file() and card.split("-")[0] in json.loads(router.read_text(encoding="utf8"))["lanes"]
+    except (OSError, ValueError, KeyError):
+        return prompt
+    workers = re.search(r"(?m)^economy_workers=(.*)$", config)
+    if routed or (workers and recipient in {x.strip() for x in workers[1].split(",")}):
+        prompt += (
+            f". If current and assigned to you, run agent-inbox-run start {card} {recipient} "
+            "from repo root. Use its packet, expand only as needed. Stop on conflict. "
+            "Follow the finish instructions, then end the turn."
+        )
+    return prompt
+
+
 def parse_event(path: Path) -> dict[str, str]:
     """Parse strict single-occurrence event headers, keeping Message body separate.
 
@@ -335,7 +356,7 @@ class Dispatcher:
                 )
                 continue
 
-            prompt = f"Agent Inbox event {event_id} for {recipient}. Read {ev}"
+            prompt = delivery_prompt(ev, event_id, recipient, kind, card)
             if used_label_fallback:
                 send_res = self._herdr("pane", "send-text", pane_id, prompt)
             else:
@@ -513,7 +534,7 @@ class HcDispatcher:
                 )
                 continue
 
-            prompt = f"Agent Inbox event {event_id} for {recipient}. Read {ev}"
+            prompt = delivery_prompt(ev, event_id, recipient, kind, card)
             send_res = self._hc("send", addr, prompt)
             if send_res.returncode != 0:
                 continue
@@ -552,8 +573,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             backend = "herdr"
 
-    exempt_raw = os.environ.get("HERDR_INBOX_RESET_EXEMPT", "overseer,root")
-    exempt = {x.strip() for x in exempt_raw.split(",") if x.strip()}
+    exempt_raw = os.environ.get("HERDR_INBOX_RESET_EXEMPT", "overseer,root,lead")
+    exempt = {x.strip() for x in re.split(r"[\s,]+", exempt_raw) if x.strip()}
 
     if backend == "hc":
         hc_bin = find_binary("hc") or find_binary("herdr-core")

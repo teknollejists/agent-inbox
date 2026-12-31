@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # claim.sh <ID> — a worker claims a card: flip its Status to in-progress (card + board row).
-# No commit (nothing built yet). Run it on the top START card from next-ready, then implement.
+# No commit (nothing built yet). Check the assigned START or owned FIX before claiming.
 set -uo pipefail
 . "$(dirname "$0")/_lib.sh"
 ID="${1:?usage: claim.sh <CARD-ID>}"

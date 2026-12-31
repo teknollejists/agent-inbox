@@ -199,11 +199,11 @@ if [[ "$skill_dst_real" != "$src_dir" ]]; then
 fi
 chmod +x "$skill_dst_real/scripts/"* "$skill_dst_real/install.sh"
 
-for tool in agent-inbox-init agent-inbox-doctor; do
+for tool in agent-inbox-init agent-inbox-doctor agent-inbox-run agent-inbox-diagnose agent-inbox-route; do
   ln -sf "$skill_dst/scripts/$tool" "$bin_dir/$tool"
 done
 printf '[install] base skill -> %s\n' "$skill_dst"
-printf '[install] linked agent-inbox-init, agent-inbox-doctor -> %s\n' "$bin_dir"
+printf '[install] linked agent-inbox-init, agent-inbox-doctor, agent-inbox-run, agent-inbox-diagnose, agent-inbox-route -> %s\n' "$bin_dir"
 
 if [[ "$mode" == "herdr" || "$mode" == "launcher" ]]; then
   for tool in agent-inbox-notify agent-inbox-hud herdr-inbox-dispatch herdr-inbox-prune herdr-project herdr-stop; do

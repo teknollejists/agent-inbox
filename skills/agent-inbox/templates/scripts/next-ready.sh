@@ -9,10 +9,15 @@ cd "$(dirname "$0")/.." || exit 1   # -> .agent-inbox
 [ "$#" -ge 1 ] || { echo "usage: next-ready.sh <ID-PREFIX> [more...]"; exit 1; }
 POOL="${INBOX_POOL_PREFIX:-ANY}"
 
+dep_done() {
+  local f
+  for f in "done/$1.md" "done/$1"-*.md; do [ -f "$f" ] && return 0; done
+  return 1
+}
 dep_met() {  # every ID on the card's Depends line must exist in done/
   local f="$1" ok=1 id
-  for id in $(grep -iE 'depends:' "$f" | head -1 | grep -oE '[A-Z]+-[0-9]+'); do
-    ls done/*"$id"*.md >/dev/null 2>&1 || ok=0
+  for id in $(grep -iE 'depends:' "$f" | head -1 | grep -oE '[A-Z][A-Z0-9]*-[0-9]+'); do
+    dep_done "$id" || ok=0
   done
   echo "$ok"
 }

@@ -29,6 +29,18 @@ import sys
 import time
 from pathlib import Path
 
+from inbox_local import MODEL as THINKINGCAP_MODEL, local_endpoint
+
+
+def local_omp_cmd(model: str = THINKINGCAP_MODEL) -> str:
+    """Keep the dedicated coding lane on the local provider even if OMP role defaults change."""
+    return "omp --offline " + " ".join(
+        f"--{role}=llamacpp/{model}" for role in ("model", "smol", "slow", "plan")
+    )
+
+
+LOCAL_OMP = local_omp_cmd()
+
 BACKEND_CMDS = {
     "codex": "codex",
     "openai-codex": "codex",
@@ -38,6 +50,7 @@ BACKEND_CMDS = {
     "cursor-agent": "cursor-agent",
     "cursor-ide": "cursor-agent",
     "omp": "omp",
+    "omp-thinkingcap": LOCAL_OMP,
     "oh-my-pi": "omp",
     "agy": "agy",
     "antigravity": "agy",
@@ -342,6 +355,11 @@ def _herdr_env_for_session(session: str, sdir: Path) -> dict[str, str]:
 
 def parse_active_lanes(agents_md: Path) -> list[tuple[str, str]]:
     """Return [(lane_id, backend_cmd), ...] for active lanes in AGENTS.md."""
+    try:
+        configured_local = local_omp_cmd(local_endpoint(agents_md.parent)[0])
+    except ValueError:
+        configured_local = LOCAL_OMP
+    cmds = dict(BACKEND_CMDS, **{"omp-thinkingcap": configured_local})
     lanes: list[tuple[str, str]] = []
     for raw in agents_md.read_text(encoding="utf-8", errors="replace").splitlines():
         if not raw.startswith("|"):
@@ -355,10 +373,10 @@ def parse_active_lanes(agents_md: Path) -> list[tuple[str, str]]:
         if active not in ("yes", "true", "1", "y"):
             continue
         tokens = [t.strip("(),") for t in re.split(r"[\s/]+", behind) if t.strip("(),")]
-        cmd = next((BACKEND_CMDS[t] for t in tokens if t in BACKEND_CMDS), "")
+        cmd = next((cmds[t] for t in tokens if t in cmds), "")
         if not cmd:
             subtokens = [st for t in tokens for st in t.split("-") if st]
-            cmd = next((BACKEND_CMDS[st] for st in subtokens if st in BACKEND_CMDS), tokens[0] if tokens else "codex")
+            cmd = next((cmds[st] for st in subtokens if st in cmds), tokens[0] if tokens else "codex")
         lanes.append((lid, cmd))
     return lanes
 

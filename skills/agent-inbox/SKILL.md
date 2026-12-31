@@ -11,7 +11,7 @@ any agent (or human) can read the current state, claim work, report back, and pa
 messages — with no shared runtime, database, or live channel.
 
 The whole system is: **one status board (the single source of truth), one file per task,
-a done archive, and addressed notes.** Agents poll it by reading the board when told to
+a done archive, and addressed notes.** Agents read the board when told to
 "check mailbox."
 
 **There is no fixed agent count.** Two agents or twenty — the protocol scales the same
@@ -140,7 +140,7 @@ Owners are labelled at **task-creation time** (the card's ID prefix), never hard
 scripts. Nothing in `scripts/` names a vendor or project; the only project wiring is
 `lanes.conf` (lane prefix → gate).
 
-## Event-driven coordination — the loop that doesn't stall
+## Event-driven coordination
 
 This skill bundles single-command, **git-inside** helpers in `templates/scripts/` (copy to
 `.agent-inbox/scripts/`). Each is one stable command → one allowlist entry
@@ -148,31 +148,35 @@ This skill bundles single-command, **git-inside** helpers in `templates/scripts/
 mutation never prompts. All read the **card `Status:` field** (the automation truth), not the
 STATUS.md prose, and flip it format-agnostically.
 
-**Worker loop (self-driven):** `next-ready.sh <PREFIX>` → `claim.sh` → build →
-`verify.sh <gate>` → `handback.sh` (sets `review`, commits the worker's code + report). Then
-loop; if no `START`, wait ~90s and re-run. A worker picks ONLY from `next-ready`'s `START`
-(todo + deps in `done/`), so it can never get ahead of an unapproved dependency. It never
-moves a card to `done/` — `done/` is the overseer's "approved" signal. **A background bash
-process cannot drive a worker's agent loop** — the worker's own turn-loop is the poller; the
-bash watcher below is only the overseer's feed.
+**Optional routing.** For prefixes in `.agent-inbox/router.json`, read
+[the routing guide](references/routing.md). Use `agent-inbox-route --ready` to
+preview. When work is authorized, `agent-inbox-route ID --send` prepares
+local context and sends the assignment. Do not send a duplicate event.
 
-**Overseer loop (responsive while working):** run `watch-inbox-full.sh` under a persistent
-Monitor (Claude Code: the **Monitor** tool). It emits `PICKED-UP` (a worker started a card)
-and `REVIEW-READY` (a hand-back). On each `REVIEW-READY`, the overseer does ONE cheap thing —
-spawn a background **inbox-reviewer** subagent (`Agent(subagent_type:"inbox-reviewer",
-prompt:"review <id>")`) — and immediately returns to its own work. The subagent runs
-`review.sh` → `close.sh` (accept) or `reject.sh` (reject), autonomously. **Review latency is
-decoupled from the overseer's own workload** — this is the fix for the #1 stall cause (an
-overseer that codes and reviews inline starves its workers).
+**Optional economy mode.** When the dispatcher requests `agent-inbox-run`, follow
+[the pilot workflow](references/economy.md). Start replaces readiness check and claim.
+Finish replaces the lane gate, report, handback and optional review notification.
+Do not repeat those operations. For an unresolved failure, use
+`agent-inbox-diagnose <ID>`, `--log <file>` or `--diff` with a configured local
+ThinkingCap server. Verify suggestions against the source and tests.
+
+**One assignment per worker turn.** In Herdr or launcher mode the overseer sends
+`card-assigned` or `changes-requested` via `agent-inbox-notify`. The dispatcher wakes
+the worker. In base mode, prompt the worker directly. Check the assigned card's lane,
+status and dependencies once. New work must appear in `next-ready.sh <PREFIX>` as
+`START`. Revisions must belong to this worker and be in `changes-requested`.
+Claim → implement → verify → hand back. Only the overseer accepts into `done/`.
+
+In dispatched modes send `review-ready` after handback or `decision-required` after
+recording a blocker. End the turn. Never poll, sleep, or claim another card automatically.
+
+**Overseer:** On a `review-ready` event (base mode: `REVIEW-READY` from the optional
+`watch-inbox-full.sh` monitor), confirm the card still needs review and spawn one
+background `inbox-reviewer`. After review, explicitly dispatch any requested fix or
+next eligible assignment. A board update alone does not wake a worker.
 
 **Shared pool:** cards with the `ANY-` prefix are claimable by ANY worker — `next-ready`
 always surfaces them regardless of the lane prefix asked for.
-
-**The five invariants** (put them in `AGENTS.md`): (1) card `Status:` is the truth, flipped
-only by scripts; (2) workers pick ONLY from `START`; (3) workers hand back, overseer closes;
-(4) overseer spawns a background reviewer per hand-back; (5) workers self-poll — the bash
-watcher is only the overseer's Monitor feed. Keep **verify-<gate>.sh** project-specific (the
-build/test gate); everything else is generic.
 
 ## Parallelization and file contention
 
@@ -285,24 +289,19 @@ Then generate:
   `scripts/verify-<gate>.sh` per distinct gate (from the Q2 commands).
 - Copy `templates/scripts/*` verbatim (they're generic) into `scripts/`.
 - Copy `templates/agents/inbox-reviewer.md` to `.claude/agents/` for the overseer.
-- For each worker on an IDE harness, write its native always-on rule from
-  `templates/cursor-rule.mdc.example` (fill `<PREFIX>`, `<lane paths>`, `<gate>`).
 - Add the allowlist block (see `templates`/`INSTALL.md`) to the overseer's
   `.claude/settings.local.json`, and tell each worker harness to allow
   `bash .agent-inbox/scripts/*` + read-only bash + git.
 
-Confirm back: the lanes table, the gates, and "overseer arms `watch-inbox-full.sh` under
-Monitor; workers self-poll `next-ready`." Nothing hardcodes a vendor — re-running the
-interview re-assigns who drives what.
+Confirm the lanes, gates and how assignments and review results will be delivered.
 
 ## Bootstrapping (manual, if you skip the interview)
 
 1. Copy `templates/` into `.agent-inbox/` (+ `scripts/`, `+ .claude/agents/inbox-reviewer.md`).
 2. Fill `AGENTS.md` (lanes/owners/prefixes) and `lanes.conf` (prefix → gate).
 3. Add a `scripts/verify-<gate>.sh` per lane (the build/test gate). Write the contract/`ref`.
-4. Overseer: arm `watch-inbox-full.sh` under Monitor + copy the reviewer subagent. Workers:
-   install the standing worker rule. Add the allowlist block.
-5. Seed cards in `tasks/`; workers self-poll `next-ready` from there.
+4. Configure delivery per `templates/INSTALL.md` and add the allowlist block.
+5. Seed cards in `tasks/` and explicitly assign the first ready card per worker.
 
 ## Templates
 
@@ -314,14 +313,10 @@ This skill bundles starting points — read and copy them, then adapt:
   and `verify-LANE.sh.example` (copy per lane). Nothing project- or vendor-specific.
 - `templates/agents/inbox-reviewer.md` — the review subagent the overseer spawns per hand-back.
 - `templates/lanes.conf.example` — lane PREFIX → gate map (the only project wiring).
-- `templates/cursor-rule.mdc.example` — the always-on worker-loop rule for an IDE worker.
-- `templates/AGENTS.md` — registry (lanes/owners/prefixes) + the five invariants.
-- `templates/README.md` — protocol + worker loop. `templates/OVERSEER.md` — overseer rule.
+- `templates/AGENTS.md` — registry and coordination rules.
+- `templates/README.md` — protocol and worker instructions. `templates/OVERSEER.md` — overseer rule.
 - `templates/STATUS.md` — board skeleton. `templates/TASK.md` — a task file + report stub.
-- `templates/PROJECT-STATUS.md` / `templates/EPIC.md` — multi-repo **hub** board + epics.
-
-Two agents, one repo: scripts + `lanes.conf` + `AGENTS.md` + the reviewer subagent + a worker
-rule is the whole kit. Add the hub templates only when work spans multiple repos.
+- `templates/PROJECT-STATUS.md` / `templates/EPIC.md` — multi-repo hub board and epics.
 
 ## Modes: `base` (default), `herdr`, and `launcher`
 

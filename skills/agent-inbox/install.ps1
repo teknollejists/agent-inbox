@@ -118,9 +118,33 @@ if ($DstReal -ine $SrcDir) {
 }
 Write-Host "[install] base skill -> $DstReal" -ForegroundColor Green
 
+$localBin = Join-Path $env:USERPROFILE ".local\bin"
+New-Item -ItemType Directory -Force -Path $localBin | Out-Null
+$pyShimExe = Find-RealPython
+if ($pyShimExe) {
+  $pyTools = @{
+    "agent-inbox-init"     = "inbox_init.py"
+    "agent-inbox-doctor"   = "inbox_doctor.py"
+    "agent-inbox-diagnose" = "inbox_diagnose.py"
+    "agent-inbox-run"      = "inbox_run.py"
+    "agent-inbox-route"    = "inbox_route.py"
+  }
+  if ($Mode -in @("herdr", "launcher")) {
+    $pyTools["agent-inbox-notify"]   = "inbox_notify.py"
+    $pyTools["agent-inbox-hud"]      = "inbox_hud.py"
+    $pyTools["herdr-inbox-dispatch"] = "inbox_dispatch.py"
+    $pyTools["herdr-inbox-prune"]    = "inbox_prune.py"
+    $pyTools["herdr-project"]        = "herdr_project.py"
+  }
+  foreach ($kv in $pyTools.GetEnumerator()) {
+    $shimPath = Join-Path $localBin "$($kv.Key).cmd"
+    $targetPy = Join-Path $DstReal "scripts\$($kv.Value)"
+    [System.IO.File]::WriteAllText($shimPath, "@echo off`r`n`"$pyShimExe`" `"$targetPy`" %*`r`n", [System.Text.Encoding]::ASCII)
+  }
+  Write-Host "[install] created CLI .cmd shims in $localBin" -ForegroundColor Green
+}
+
 if ($Mode -in @("herdr", "launcher")) {
-  $localBin = Join-Path $env:USERPROFILE ".local\bin"
-  New-Item -ItemType Directory -Force -Path $localBin | Out-Null
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $entries = @()
   if ($userPath) { $entries = @($userPath -split ";" | Where-Object { $_.Trim() -ne "" }) }

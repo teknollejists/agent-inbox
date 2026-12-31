@@ -17,19 +17,19 @@ four wire-ups. Prefer the skill's **interrogate mode** (it asks these and genera
   Unique prefix per lane; lanes must not overlap on files. The overseer may also own a lane.
 - `lanes.conf`: `<PREFIX> <gate>` per lane, plus `ANY all` for the shared pool.
 
-## 3. Overseer: Monitor + reviewer subagent
+## 3. Review
 
-- Copy `.claude/agents/inbox-reviewer.md` (Claude Code); set its `model` as you like.
-- Per session, follow `OVERSEER.md`: arm
-  `Monitor(command:"bash .agent-inbox/scripts/watch-inbox-full.sh", persistent:true)`; on each
-  `REVIEW-READY` spawn `Agent(subagent_type:"inbox-reviewer", prompt:"review <id>")` and keep
-  working. Reviews run in the background — the overseer never blocks.
+Configure the reviewer for your harness (Claude Code uses `.claude/agents/inbox-reviewer.md`).
+Choose one review trigger per handback as described in `OVERSEER.md`.
 
-## 4. Workers: standing self-poll rule
+## 4. Worker delivery
 
-- IDE worker (Cursor, …): drop `cursor-rule.mdc.example` into its native always-on rules dir,
-  filling `<PREFIX>`, `<lane paths>`, `<gate>`.
-- Other harness: put the README "Worker operating rule" in that harness's rule file.
+- Herdr or launcher: verify routes and a running dispatcher. Use `agent-inbox-notify`
+  to send an explicit `card-assigned` event with the card ID to each ready worker.
+- Base: prompt the worker directly with the assigned ID.
+- On upgrade, remove legacy worker polling instructions from project rules (including
+  `.cursor/rules/`), preserving lane and gate settings. Workers end each turn after
+  handback or escalation.
 
 ## Permission allowlist (the prompt-killer)
 
@@ -57,4 +57,4 @@ vendor baked in).
 2. Workers pick ONLY from `next-ready`'s `START` (deps-in-`done/`) → never get ahead.
 3. Workers hand back; only the overseer closes → `done/` is the sole "approved" signal.
 4. Overseer spawns a background **inbox-reviewer** per hand-back → reviews never block work.
-5. Workers self-poll their own loop; the bash watcher is only the overseer's Monitor feed.
+5. Each new assignment or revision requires an explicit event or direct prompt.
