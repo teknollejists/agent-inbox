@@ -1,6 +1,6 @@
 {
   "product": "f755479aa58a456a6c8da4e86be5581a309248cad0d48d89fea02899a8efe0fe",
-  "guides": "9bd03990f76bad552d50adf31dc25136f96c3e346b2ff427e706f6cf2bc79960",
+  "guides": "7a91f5cf5a4a24082df10aeee7fef5c01d767108171664eba5b28828325e16c1",
   "desktop": {
     "inputs": "b8dc755b7406a3015de5d198dbbdad034eb4175cbb4abaef74679693b126fc76",
     "images": {
@@ -14,5 +14,5 @@
     "inputs": "e94ab81f6dc6ffa25ccb7a0a558b53095477dff5d9f3b25b9922c44c93929889",
     "image": "780d4c7b4676a87e461769fb96df3748c5958e2baf7a2c2a5d9bfaa6b8ba1832"
   },
-  "review": "Checked launcher selection and recovery instructions against Linux, Windows 11 and Apple silicon tests. Reviewed the operator guides, pre-commit workflow and approved Parcel desktop views. The terminal HUD is unchanged."
+  "review": "Verified Ubuntu Qt runtime packages against the offscreen loader and the CI failure. Rechecked the launcher guide, contributor steps and unchanged sample screenshots."
 }

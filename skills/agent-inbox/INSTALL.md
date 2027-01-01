@@ -83,6 +83,21 @@ Windows. Use `--config PATH` for a separate list. On Linux, the installer’s
 `--terminal 'kitty'` sets `terminal_exec` for interactive tasks opened from
 the GUI. Keep any required terminal arguments, as in `--terminal 'ghostty -e'`.
 
+### Qt on minimal Ubuntu installations
+
+If `herdr-launch --gui --print-mode` reports that Qt is unavailable after
+`--install-ui`, check the system libraries. For example, the Python package
+uses `libEGL.so.1` from Ubuntu's `libegl1` package even for offscreen tests.
+Install the runtime libraries and retry from a graphical desktop.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+herdr-launch --gui --print-mode
+```
+
+Expect `gui`. You can still use `herdr-launch --tui` in a terminal without Qt.
+
 ## Initialize a repository
 
 From the primary checkout, choose the ordinary wizard below or use

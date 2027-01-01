@@ -107,6 +107,13 @@ in the review note. Desktop hardware meters do not appear in that image.
 
 ## Verify the build
 
+On a minimal Ubuntu host, install the [Qt runtime libraries](skills/agent-inbox/INSTALL.md#qt-on-minimal-ubuntu-installations)
+for offscreen tests. CI installs them before testing the pickers.
+In a Python virtual environment, run
+`python3 -m pip install "PySide6-Essentials>=6.5,<7" "textual>=6,<9"`
+to include the GUI and terminal interaction tests. The Qt test uses an
+offscreen window. The terminal test runs inside Textual's test harness.
+
 Use Bash, Python and Node.js 22. Run from the project root.
 
 ```sh

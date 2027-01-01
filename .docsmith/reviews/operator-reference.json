@@ -34,6 +34,7 @@
     "negative_check_passed": true
   },
   "notes": [
+    "The first Linux CI run failed while loading QtGui on Ubuntu 26.04. The loader reported a missing libEGL.so.1. Checked the offscreen plugin dependencies and verified that libegl1 provides this library. Added the Ubuntu packages to the installation and test instructions.",
     "In the same independent reader session, the summary, blockers and JSON views confirmed one dependency and one affected downstream card. The missing-ID test and recovery used the same board.",
     "Using only the references, the reader found the managed local-context prerequisite and required lane setting. They correctly identified the held-event behavior and the unanimous quiet-window check and release requirement.",
     "The clean-room test used the base toolchain only. Managed setup and live peer negotiation were comprehension checks. Isolated tests cover the dispatcher, quiet protocol and gate behavior.",
