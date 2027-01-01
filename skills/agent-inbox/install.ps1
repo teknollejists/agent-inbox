@@ -126,6 +126,7 @@ if ($pyShimExe) {
     "agent-inbox-lab" = "inbox_lab.py"
     "agent-inbox-watchdog" = "inbox_watchdog.py"
     "agent-inbox-lane" = "inbox_lane.py"
+    "agent-inbox-quiet" = "inbox_quiet.py"
     "agent-inbox-graph" = "inbox_graph.py"
     "codex-legacy-goals" = "codex_legacy_goals.py"
     "agent-inbox-suggest" = "inbox_suggest.py"

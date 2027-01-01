@@ -133,6 +133,19 @@ def start(args, state):
     body = packet(text, board, card, args.worker)
     if args.action == "preview":
         print(body)
+        print(f"Card: {len(text)} chars. STATUS.md: {len(board)} chars.")
+        profile = Path(".git/inbox-run/herdr-profile.json")
+        if profile.is_file() and json.loads(profile.read_text(encoding="utf8")).get("worktree_assist"):
+            print("Partial preview only. Check the exact event, holds and advisory brief. "
+                  "Use the primary worktree protocol. Skip start/finish.")
+            if board.strip() and board.strip() not in body:
+                opening = board.strip().splitlines()[0]
+                if len(opening) > 1000:
+                    opening = opening[:1000].rpartition(". ")[0]
+                    opening = opening + "." if opening else "[see the board for the complete update]"
+                print("STATUS.md is partial or omitted. Opening excerpt:", opening)
+            if "TRUNCATED:" in body:
+                print("Read omitted criteria in the canonical card. Check the dispatch packet for local evidence.")
         print(f"Full card + board: {len(text)+len(board)} chars. Packet: {len(body)} chars.")
         return
     require(field(text, "Owner") == args.worker, "Owner mismatch. Check the assignment.")
@@ -324,7 +337,8 @@ def main():
             for key in ("input", "cached", "output"):
                 sub.add_argument("--"+key, required=True, type=int)
     args = parser.parse_args()
-    require(re.fullmatch(ID, args.card), "Expected PREFIX-123")
+    pattern = ID + r"[a-z]?" if args.action == "preview" else ID
+    require(re.fullmatch(pattern, args.card), "Expected PREFIX-123")
     if hasattr(args, "worker"):
         require(re.fullmatch(r"[a-zA-Z0-9._-]+", args.worker), "Expected one worker ID")
     require(BOX.is_dir(), "Run from the repo root")

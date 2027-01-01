@@ -3,6 +3,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   agents,
+  appHome,
   checking,
   exec,
   home,
@@ -22,6 +23,94 @@ import {
 
 const REPO_URL = "https://github.com/teknollejists/agent-inbox";
 const SNAPSHOT_KEY = "agentInbox.snapshot";
+const USAGE_INTERVAL = 5000;
+const MIN_BOARD_WIDTH = 535;
+
+function cpuLoad(current, previous) {
+  if (!current || !previous) return null;
+  const total = current[0] - previous[0];
+  const idle = current[1] - previous[1];
+  if (!(total > 0 && idle >= 0 && idle <= total)) return null;
+  return Math.round(100 * (1 - idle / total));
+}
+
+const pctText = (v) => Number.isFinite(v) ? `${Math.round(v)}%` : "—";
+const usedPct = (m) => m?.total > 0 && Number.isFinite(m.used) ? 100 * m.used / m.total : null;
+const gib = (n) => (n / 1024).toFixed(1);
+
+function capacity(m) {
+  if (m?.total === 0) return "Off";
+  if (!Number.isFinite(m?.used)) return "—";
+  return m.total ? `${gib(m.used)} / ${gib(m.total)} GiB` : `${gib(m.used)} GiB`;
+}
+
+function metersFor(data, t) {
+  const temps = data.temps || [];
+  const packages = temps.length > 2 ? [Math.max(...temps)] : temps;
+  const cpuDetail = packages.length
+    ? `${temps.length > 2 ? "Max" : "CPU"}  ${packages.join("° / ")}°C`
+    : "Processor";
+  const meters = [
+    { label: "CPU", value: data.cpu, detail: cpuDetail, width: 90, color: t.accent },
+  ];
+  for (const gpu of data.gpus || []) {
+    const vram = pctText(usedPct(gpu));
+    const detail = gpu.source === "unified" ? "Unified memory"
+      : gpu.source === "unavailable" ? "Unavailable"
+      : `VRAM ${vram === "—" ? "" : vram + " · "}${capacity(gpu)}`;
+    meters.push({label: `GPU ${gpu.index}`, value: gpu.load, temp: gpu.temp, detail,
+      width: 144, color: "#a78bfa", source: gpu.source});
+  }
+  meters.push({label: "RAM", value: usedPct(data.ram), temp: data.ramTemp,
+    detail: capacity(data.ram), width: 122, color: "#34d399"});
+  meters.push({label: "SWAP", value: usedPct(data.swap), detail: capacity(data.swap),
+    width: 99, color: "#7dd3fc"});
+  return meters;
+}
+
+function usageStrip(meters, width, t) {
+  const strip = h_flex().items_center().flex_none().gap(9);
+  const divider = () => div().w(1).h(30).bg(t.border).flex_none();
+  const text = (s, color, size = 11) => div().text_size(size).text_color(color).flex_none().child(s);
+  // Reserve the existing board counts and ticker, even with long branch names.
+  const room = width - 336;
+  if (meters.reduce((sum, m) => sum + m.width + 19, 0) > room) {
+    const columns = v_flex().gap(3);
+    const system = meters.filter(m => !m.source);
+    const gpus = meters.filter(m => m.source);
+    const line = (items) => {
+      const row = h_flex().gap(9);
+      for (const m of items) {
+        row.child(text(`${m.label} ${pctText(m.value)}`, m.color, 10.5).font_medium());
+      }
+      return row;
+    };
+    columns.child(line(system));
+    if (gpus.length) {
+      const count = Math.max(1, Math.floor((room - 20) / 76));
+      const row = line(gpus.slice(0, count));
+      if (gpus.length > count) row.child(text(`+${gpus.length - count}`, t.muted));
+      columns.child(row);
+    }
+    return strip.child(divider()).child(columns);
+  }
+  for (const m of meters) {
+    const bar = div().h(5).flex_1().rounded(3).bg(t.border);
+    if (m.value > 0) {
+      bar.child(div().h(5).w(pctText(Math.min(100, m.value))).rounded(3).bg(m.color));
+    }
+    const header = h_flex().gap(5).items_center()
+      .child(text(m.label, m.color, 10.5).font_semibold())
+      .child(bar)
+      .child(text(pctText(m.value), t.foreground).font_semibold());
+    if (Number.isFinite(m.temp)) {
+      header.child(text(`${m.temp}°C`, m.temp >= 80 ? "#f59e0b" : t.muted, 10.5));
+    }
+    strip.child(divider()).child(v_flex().w(m.width).flex_none().gap(3)
+      .child(header).child(text(m.detail, t.muted, 10.5)));
+  }
+  return strip;
+}
 
 function joinPath(base, ...parts) {
   const sep = base.includes("\\") ? "\\" : "/";
@@ -218,9 +307,56 @@ export default class InboxHud extends View {
     this.lastSpaceId = "";
     this.lastBadge = null;
     this.width = 1100;
+    this.boardWidth = 0;
     if (checking()) return;
+    cx.timer.every(USAGE_INTERVAL, (cx) => this.sampleUsage(cx));
     this.startTimer(cx);
     this.refresh(cx);
+  }
+
+  sampleUsage(cx) {
+    if (checking() || this.usageBusy || this.unsupported) return;
+    if (window()?.visible === false || this.boardWidth < MIN_BOARD_WIDTH) {
+      this.lastTicks = null;
+      return;
+    }
+    this.usageBusy = true;
+    cx.spawn(async (cx) => {
+      let next = null;
+      try {
+        // Always sample the Desktop host, never execute a helper from a project or remote space.
+        const script = joinPath(appHome(), "mods", "inbox-hud", "usage.py");
+        const bins = this.python ? [this.python] :
+          window()?.platform === "windows" ? ["py", "python", "python3"] : ["python3"];
+        for (const bin of bins) {
+          let result;
+          try {
+            const args = ["-I", "-B", "-S", script];
+            if (bin === "py") args.unshift("-3");
+            result = await exec(bin, args, {timeout: 4800});
+          } catch { continue; }
+          if (result.code !== 0) continue;
+          this.python = bin;
+          const data = JSON.parse(result.stdout);
+          if (data.unsupported) { this.unsupported = true; break; }
+          data.cpu = data.cpu ?? cpuLoad(data.ticks, this.lastTicks);
+          next = data;
+          break;
+        }
+      } catch {
+        // A missing probe must never prevent the board or drawer from rendering.
+      } finally {
+        this.usageBusy = false;
+        this.lastTicks = next?.ticks;
+        if (next) delete next.ticks;
+        const key = JSON.stringify(next);
+        if (key !== this.usageKey) {
+          this.usageKey = key;
+          this.usage = next;
+          cx.notify();
+        }
+      }
+    });
   }
 
   startTimer(cx) {
@@ -345,6 +481,8 @@ export default class InboxHud extends View {
     const pct = info?.hasInbox ? info.pct : 0;
     const barTrackW = 58;
     const barFillW = Math.max(4, Math.round((barTrackW * Math.min(100, Math.max(0, pct))) / 100));
+    const meters = this.usage && this.boardWidth >= MIN_BOARD_WIDTH ? metersFor(this.usage, t) : [];
+    const hostTip = meters.map(m => `${m.label} ${pctText(m.value)}${Number.isFinite(m.temp) ? "  " + m.temp + "°C" : ""}   ${m.detail}${m.source ? "  ·  " + m.source : ""}`).join("\n");
 
     const drawerBtn = (id, label, iconPath, badgeCount = 0, showText = true) => {
       const on = activeDrawer === id;
@@ -524,92 +662,103 @@ export default class InboxHud extends View {
       // Center cluster: Board progress bar + card pills + clickable latest event ticker
       .when(Boolean(info?.hasInbox), (el) =>
         el.child(
-          v_flex()
+          h_flex()
             .id("hud-board-telemetry")
+            .on_size_change(({ width }, cx) => {
+              const wasHidden = this.boardWidth < MIN_BOARD_WIDTH;
+              this.boardWidth = width;
+              if (wasHidden && width >= MIN_BOARD_WIDTH) this.sampleUsage(cx);
+              cx.notify();
+            })
             .flex_1()
+            .items_center()
             .min_w(0)
             .overflow_hidden()
             .px(12)
             .py(6)
-            .gap(3)
+            .gap(9)
             .rounded(9)
             .bg(t.surface)
             .border(1)
             .border_color(t.border)
             .cursor_pointer()
             .hover((s) => s.border_color(t.accent + "88"))
-            .tooltip("Click to open live Inbox Board & Events drawer")
+            .tooltip((hostTip ? "Local host · every 5s\n" + hostTip + "\n\n" : "") + "Click to open live Inbox Board & Events drawer")
             .on_mouse_down("left", stop)
             .on_click(() => this.toggleDrawer("board"))
             .child(
-              h_flex()
-                .gap(6)
-                .items_center()
-                .min_w(0)
-                .overflow_hidden()
-                .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("BOARD"))
+              v_flex().flex_1().min_w(0).overflow_hidden().gap(3)
                 .child(
-                  div()
-                    .w(barTrackW)
-                    .h(6)
-                    .rounded(3)
-                    .bg(t.raised)
-                    .flex_none()
-                    .child(div().w(barFillW).h(6).rounded(3).bg(t.accent))
-                )
-                .child(
-                  div()
-                    .text_size(11)
-                    .font_semibold()
-                    .text_color(t.foreground)
-                    .flex_none()
-                    .child(`${pct}%`)
-                )
-                .child(
-                  div()
-                    .text_size(11)
-                    .text_color(t.foreground)
-                    .flex_none()
-                    .child(`${info.open} open`)
-                )
-                .child(div().text_color(t.dim).flex_none().child("·"))
-                .child(
-                  div()
-                    .text_size(11)
-                    .font_medium()
-                    .text_color(info.review > 0 ? "#f59e0b" : t.muted)
-                    .flex_none()
-                    .child(`${info.review} rev`)
-                )
-                .child(div().text_color(t.dim).flex_none().child("·"))
-                .child(
-                  div()
-                    .text_size(11)
-                    .text_color("#34d399")
-                    .flex_none()
-                    .child(`${info.done} done`)
-                )
-            )
-            .child(
-              h_flex()
-                .gap(6)
-                .items_center()
-                .min_w(0)
-                .overflow_hidden()
-                .text_size(11)
-                .child(div().text_color(t.dim).flex_none().child("Event:"))
-                .child(
-                  div()
-                    .truncate()
+                  h_flex()
+                    .gap(6)
+                    .items_center()
                     .min_w(0)
-                    .text_color(info.latestEvent ? t.accent : t.dim)
+                    .overflow_hidden()
+                    .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("BOARD"))
                     .child(
-                      info.latestEvent
-                        ? `${shortEventId(info.latestEvent.id)} ──▶ ${info.latestEvent.to} (${info.latestEvent.card ? info.latestEvent.card + " " : ""}${info.latestEvent.kind})`
-                        : "queue clear — all mailbox events consumed"
+                      div()
+                        .w(barTrackW)
+                        .h(6)
+                        .rounded(3)
+                        .bg(t.raised)
+                        .flex_none()
+                        .child(div().w(barFillW).h(6).rounded(3).bg(t.accent))
+                    )
+                    .child(
+                      div()
+                        .text_size(11)
+                        .font_semibold()
+                        .text_color(t.foreground)
+                        .flex_none()
+                        .child(`${pct}%`)
+                    )
+                    .child(
+                      div()
+                        .text_size(11)
+                        .text_color(t.foreground)
+                        .flex_none()
+                        .child(`${info.open} open`)
+                    )
+                    .child(div().text_color(t.dim).flex_none().child("·"))
+                    .child(
+                      div()
+                        .text_size(11)
+                        .font_medium()
+                        .text_color(info.review > 0 ? "#f59e0b" : t.muted)
+                        .flex_none()
+                        .child(`${info.review} rev`)
+                    )
+                    .child(div().text_color(t.dim).flex_none().child("·"))
+                    .child(
+                      div()
+                        .text_size(11)
+                        .text_color("#34d399")
+                        .flex_none()
+                        .child(`${info.done} done`)
+                    )
+                )
+                .child(
+                  h_flex()
+                    .gap(6)
+                    .items_center()
+                    .min_w(0)
+                    .overflow_hidden()
+                    .text_size(11)
+                    .child(div().text_color(t.dim).flex_none().child("Event:"))
+                    .child(
+                      div()
+                        .truncate()
+                        .min_w(0)
+                        .text_color(info.latestEvent ? t.accent : t.dim)
+                        .child(
+                          info.latestEvent
+                            ? `${shortEventId(info.latestEvent.id)} ──▶ ${info.latestEvent.to} (${info.latestEvent.card ? info.latestEvent.card + " " : ""}${info.latestEvent.kind})`
+                            : "queue clear — all mailbox events consumed"
+                        )
                     )
                 )
             )
+            .when(meters.length > 0, (card) => card.child(usageStrip(meters, this.boardWidth, t)))
         )
       )
       .when(!info?.hasInbox, (el) => el.child(div().flex_1()))

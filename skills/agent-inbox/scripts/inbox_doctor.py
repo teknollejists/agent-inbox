@@ -117,21 +117,64 @@ def check_repo(repo: Path) -> tuple[int, int]:
         else:
             fail("no lanes parsed from AGENTS.md")
 
-    if mode in ("herdr", "launcher"):
+    import inbox_packet
+    try:
+        modes = inbox_packet.lane_modes(inbox)
+    except (ValueError, OSError) as exc:
+        fail(f"Invalid preprocessing config: {exc}")
+        modes = {}
+    required = {lane for lane, mode in modes.items() if mode == "required"}
+    profile = repo / ".git/inbox-run/herdr-profile.json"
+    assist = {}
+    if mode in ("herdr", "launcher") or profile.is_file():
         routes_file = inbox / "herdr.routes"
-        if routes_file.is_file():
-            ok("herdr.routes exists")
-            for raw in routes_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = (p.strip() for p in line.split("=", 1))
-                if v in lane_ids:
-                    ok(f"route {k} -> {v} matches lane")
+        try:
+            from inbox_dispatch import load_routes
+            data = json.loads(profile.read_text(encoding="utf8")) if profile.is_file() else {}
+            if not isinstance(data, dict) or not isinstance(data.get("routes", {}), dict):
+                raise ValueError("expected profile and routes objects")
+            if profile.is_file():
+                from herdr_project import worker_lanes, parse_active_lanes
+                effective = dict(worker_lanes(repo))
+                registered = dict(parse_active_lanes(agents_md))
+                if not effective:
+                    fail("empty Herdr roster")
+                for lane in sorted(set(effective) | set(registered)):
+                    if effective.get(lane) != registered.get(lane):
+                        warn(f"Herdr profile differs from registry for {lane}")
+                roster = data.get("lanes", data.get("overrides", {}))
+                active_backends = {k: roster.get(k, active_backends.get(k, "")) for k in effective}
+                ok("Herdr profile lanes: " + ", ".join(f"{k}={v}" for k,v in active_backends.items()))
+                policy = data.get("worktree_assist", {})
+                if policy:
+                    if not isinstance(policy, dict) or not isinstance(policy.get("domains"), dict):
+                        raise ValueError("invalid worktree_assist or domains")
+                    if policy.get("context") not in ("local", "graph", "card"):
+                        raise ValueError("invalid worktree context mode")
+                    for lane in [policy.get("lead"), policy.get("local"), *policy["domains"].values()]:
+                        if lane not in active_backends:
+                            fail(f"worktree_assist lane {lane!r} is inactive")
+                    port = data.get("decision_port")
+                    if type(port) is not int or not 1 <= port <= 65535:
+                        fail("invalid worktree decision_port")
+                    if not isinstance(policy.get("review_prefixes"), list):
+                        fail("missing worktree review_prefixes list")
+                    assist = policy
+                    ok(f"Managed context={policy['context']}, decision port={port}, "
+                       f"tagged economy requests={', '.join(w for w in economy_workers if w not in modes) or 'disabled'}")
+            if not routes_file.is_file() and not data.get("routes"):
+                fail(f"mode={mode} requires .agent-inbox/herdr.routes or profile routes")
+            for key, lane in load_routes(inbox).items():
+                if data.get("routes", {}).get(key, lane) != lane:
+                    warn(f"herdr.routes overrides profile route {key}")
+                if lane in active_backends:
+                    ok(f"route {key} -> {lane}")
+                elif profile.is_file():
+                    fail(f"route {key} -> {lane} has no active Herdr lane")
                 else:
-                    warn(f"route {k} -> {v} has no matching lane ID in AGENTS.md")
-        else:
-            fail(f"mode={mode} requires .agent-inbox/herdr.routes")
+                    warn(f"route {key} -> {lane} has no matching active lane in AGENTS.md")
+        except (ValueError, OSError, TypeError, SystemExit) as exc:
+            fail(f"invalid Herdr configuration: {exc}")
 
         for tool in ("herdr", "python3"):
             found_path = shutil.which(tool) or (tool == "python3" and shutil.which("python"))
@@ -147,7 +190,7 @@ def check_repo(repo: Path) -> tuple[int, int]:
         ok(f"herdr-launch config exists ({cfg_json})") if cfg_json.is_file() else warn(f"herdr-launch config not found ({cfg_json})")
 
     router_file = inbox / "router.json"
-    needs_helpers = bool(economy_workers) or router_file.is_file()
+    needs_helpers = (bool(economy_workers) and not assist) or router_file.is_file()
     if needs_helpers:
         scripts_dir = inbox / "scripts"
         lanes_conf = inbox / "lanes.conf"
@@ -166,8 +209,41 @@ def check_repo(repo: Path) -> tuple[int, int]:
         else:
             warn(f"economy_workers entry '{worker}' is not an active lane in AGENTS.md")
 
+    if assist:
+        ok("Worker preprocessing: " + ", ".join(
+            f"{lane}={modes.get(lane, 'optional')}" for lane in active_backends if lane != assist.get("lead")))
+    for lane, mode in modes.items():
+        if mode == "off" and (not assist or lane not in active_backends or lane == assist.get("lead")):
+            fail(f"preprocess_off needs an active managed worker lane: {lane}")
+    if required:
+        if assist.get("context") != "local":
+            fail("preprocess_required needs a guided worktree profile with local context")
+        for lane in sorted(required):
+            if lane not in active_backends or lane == assist.get("lead"):
+                fail(f"preprocess_required needs an active non-lead lane: {lane}")
+                continue
+            ok(f"{lane} requires local preparation before delivery, including untagged work requests")
+        try:
+            root = inbox_packet.archive(inbox)
+            ok(f"Local preflight records: {root} ({inbox_packet.retention(inbox)} days)")
+            seen = set()
+            for folder in sorted(root.glob("attempt-*"), reverse=True):
+                if folder.is_symlink() or (folder / "replay.json").exists():
+                    continue
+                manifest = folder / "manifest.json"
+                if not manifest.is_file():
+                    continue
+                meta = json.loads(manifest.read_text(encoding="utf8"))
+                if meta["event"] in seen or meta["lane"] not in required:
+                    continue
+                seen.add(meta["event"])
+                if meta["status"] == "held" and (inbox / "events/pending" / meta["event"]).is_file():
+                    warn(f"{meta['lane']} preflight held {meta['event']}: {meta.get('reason', 'unknown')}")
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            fail(f"preflight configuration or archive error: {exc}")
+
     uses_local_llm = (
-        economy_local == "yes"
+        assist.get("context") == "local" or economy_local == "yes"
         or any("omp-thinkingcap" in behind for behind in active_backends.values())
     )
     if uses_local_llm:

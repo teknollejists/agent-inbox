@@ -156,6 +156,19 @@ Graphify context and sends the assignment. Omit `"frontier"` on a lane for
 all-local `omp-thinkingcap` projects, or toggle `agent-inbox-route --set-mode local`
 and `hybrid` when paid worker quota changes. Do not send a duplicate event.
 
+**Managed worktrees.** Use `agent-inbox-lane` to inspect dispatch settings.
+Set `agent-inbox-lane LANE --preprocess required|optional|off` independently
+of the worker backend. For lanes in `preprocess_required`, supply the exact
+card ID and assigned commit in the event. The dispatcher prepares and checks
+local evidence before contacting the worker. Read the packet it references.
+See [setup and retention](references/setup-interview.md#require-local-preparation-before-waking-selected-workers).
+
+**Shared host.** If enrolled, use [quiet windows](references/quiet-windows.md)
+before sensitive CPU or GPU tests. Verify each request against
+`agent-inbox-quiet status ID`. Acknowledge only after coordinating your lanes.
+The requester must check unanimous agreement and actual load, then release
+on every exit. Preserve unrelated holds.
+
 **Lab decisions.** When `agent-inbox-lab status` shows a configured policy,
 the designated lead can request a scoped decision before pausing for routine lab
 work. Follow [the lab guide](references/lab-decisions.md). Explicit approval

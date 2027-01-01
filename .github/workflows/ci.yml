@@ -37,6 +37,6 @@ jobs:
       - name: Shell syntax checks
         run: bash -n build.sh skills/agent-inbox/install.sh skills/agent-inbox/scripts/agent-inbox-init skills/agent-inbox/scripts/agent-inbox-doctor skills/agent-inbox/scripts/agent-inbox-run skills/agent-inbox/scripts/agent-inbox-route skills/agent-inbox/scripts/agent-inbox-diagnose
       - name: Dispatcher integration tests
-        run: node --test skills/agent-inbox/tests/dispatcher.test.cjs
+        run: node --test skills/agent-inbox/tests/*.test.cjs
       - name: Build skill bundles
         run: bash build.sh

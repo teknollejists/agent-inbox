@@ -33,6 +33,15 @@ Native rounded terminal cards, lane nameplates with card badges, a top brand and
   <img src="assets/herdr-app-board-preview.png" alt="agent-inbox Herdr Desktop App GUI with rounded DevTools Glass cards, lane nameplates, and live Kanban drawer" width="900" />
 </p>
 
+The board header samples the Desktop machine every five seconds while visible.
+It shows CPU, RAM, swap, GPU load, VRAM and available temperatures. Narrow
+windows keep the board readable by collapsing the meters. See the
+[platform notes](skills/agent-inbox/herdr-app/RECIPE.md#host-readings).
+
+For multiple projects sharing a machine, [coordinate quiet windows](skills/agent-inbox/references/quiet-windows.md)
+with `agent-inbox-quiet`. Enrolled overseers can request CPU or GPU time,
+acknowledge, decline and release. Participation is optional.
+
 ### Herdr Terminal TUI (`--ui tui`)
 
 Runs directly inside Ghostty, Kitty, WezTerm, Windows Terminal, or over SSH with Kitty Graphics logo rendering and a compact telemetry header:

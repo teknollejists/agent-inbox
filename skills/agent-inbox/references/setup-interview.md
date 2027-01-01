@@ -62,6 +62,12 @@ An active board calls for a proposed diff and a quiet handoff.
      retention and process argument visibility. Do not infer sharing consent
      from an installed CLI or another project's settings.
 
+5. Do multiple projects run sensitive tests on this machine? Offer optional
+   [quiet windows](quiet-windows.md). Confirm participating checkouts, aliases,
+   overseer lane in each and whether a peer may use `ack --park-workers` to
+   defer new worker deliveries. Enroll only approved projects, verify membership
+   with `agent-inbox-quiet status` and leave existing dispatchers running.
+
 ## Recommend and apply
 
 Present one tailored plan with ownership, allowed providers, context mode,
@@ -174,6 +180,65 @@ Run agent-inbox-suggest CARD before assignment, optionally with --prepare to
 preview the brief. A lead recommendation can mean review is needed before
 selecting an implementation lane. Holds always win. Suggestions cannot
 transfer ownership or publish events.
+
+### Require local preparation before waking selected workers
+
+Ask about preparation for **each worker lane**, separately from its runner.
+Offer required local packets, optional advisory briefs, or no automatic
+preparation. Keep the lead separate. Ask how long to retain review copies.
+Check the available local model before enabling required preparation.
+
+Run `agent-inbox-lane` to inspect current settings in the primary checkout.
+For example, these are alternative choices for the same managed worker.
+
+| Command | Effect |
+|---|---|
+| `agent-inbox-lane ui --preprocess required` | Wait for a validated local packet on every event. `on` is an alias. |
+| `agent-inbox-lane ui --preprocess optional` | Restore the default advisory behavior described below. |
+| `agent-inbox-lane ui --preprocess off` | Skip automatic packet and advisory brief preparation. |
+
+The dispatcher reads changes on its next scan, including pending events.
+Relaxing a requirement can release previously blocked work. Holds still
+apply. Changing the backend leaves the preparation policy in place.
+
+The command updates `.agent-inbox/config` atomically. The equivalent settings
+below require local packets on ui and edge, skip preparation on docs, and
+leave unlisted workers on optional. Keep `preprocess_required` and
+`preprocess_off` disjoint. Required workers need neither an `economy_workers`
+entry nor a message tag.
+
+    preprocess_required=ui,edge
+    preprocess_off=docs
+    preprocess_keep_days=7
+
+Every event to a required destination needs an exact active card.
+Include the assigned commit in the event (for example, `base 1a2b3c4d5`) or
+a `Base:` field on the card. Missing cards, conflicting bases, stale packets,
+insufficient evidence and local failures keep events pending. The dispatcher
+retries with backoff. Check `agent-inbox-doctor` for held events. The worker
+consumes the supplied packet without running the preparer. This guard covers
+the two Herdr dispatcher transports. Direct terminal input bypasses them.
+
+Review the private per-attempt records in `.git/inbox-run/preflight/`.
+Each folder contains a manifest, the available graph evidence, source
+excerpts and local responses, and a packet when validation succeeds.
+The delivery record indicates a transport send, never worker consumption.
+The dispatcher checks hourly for expired attempts (1–365 days, default 7).
+These files can contain project code and event text. Keep them local.
+Graphify is supplemental. Its status is recorded even if unavailable.
+A lexical symbol inventory lists candidates and possible false positives.
+Check the original sources before editing. Packet validation cannot certify
+semantic completeness, grant authority, or replace worktree and test gates.
+
+### Advisory lanes
+
+For a bounded work-request, put the receiving worker in `economy_workers`
+and start the message with `[economy]` or `Economy-mode`. Supply an exact
+card ID. The dispatcher prepares context for these requests without changing
+ownership. Leave acknowledgements and handbacks untagged. The lead is excluded.
+Preview is a deterministic excerpt. Check the exact event, board, original
+criteria, and holds. Managed workers follow their worktree protocol and skip
+the single-checkout start/finish commands.
 
 For assignments and revisions the dispatcher prepares an advisory brief
 using primary checkout sources and a bounded Graphify mirror when applicable.

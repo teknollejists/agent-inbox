@@ -24,11 +24,20 @@ gate and report the actual remaining limits before leaving an unattended loop.
 Confirm the actual CLI per lane and how it handles context resets. Resolve
 ambiguous historical provider labels with the user before launching. Use
 `agent-inbox-lane` to verify the next launch and preserve holds.
+For managed worktrees, ask about preprocessing for each worker independently
+of provider. Offer required local packets, optional advisory briefs, or off.
+Use `agent-inbox-lane LANE --preprocess required|optional|off`. Changes apply
+on the next dispatcher scan, including pending work. Ask about review-copy
+retention and verify the chosen modes with `agent-inbox-doctor`.
 
 For optional watchdog supervision ask which leads should receive idle review
 (`--idle-targets`, off by default). Ask about target panes, polling and
 scrollback limits, local steering, remote evidence sharing, maximum authority
 and the separate frontier interrupt reviewer. Never authorize local-only
 interrupts. Follow the watchdog section of the interview guide.
+
+When projects share a host, offer optional CPU/GPU quiet windows. Confirm
+membership, lead names and authority to park worker deliveries separately.
+Follow the interview guide and leave unenrolled projects untouched.
 
 For lab projects, offer optional delegated decisions with named target and operation limits. Follow the lab policy section of the interview guide.

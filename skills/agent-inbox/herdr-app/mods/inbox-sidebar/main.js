@@ -266,6 +266,7 @@ export default class InboxSidebar extends View {
                       h_flex()
                         .gap(7)
                         .items_center()
+                        .flex_1()
                         .min_w(0)
                         .when(st === "working", (el) =>
                           el.child(
@@ -281,6 +282,7 @@ export default class InboxSidebar extends View {
                         )
                         .child(
                           div()
+                            .min_w(0)
                             .truncate()
                             .text_size(12.5)
                             .font_semibold()
@@ -293,21 +295,6 @@ export default class InboxSidebar extends View {
                         .gap(4)
                         .items_center()
                         .flex_none()
-                        .when(Boolean(sp.branch), (el) =>
-                          el.child(
-                            div()
-                              .px(6)
-                              .h(17)
-                              .flex_none()
-                              .flex()
-                              .items_center()
-                              .rounded(5)
-                              .bg(t.raised)
-                              .text_size(10.5)
-                              .text_color(t.accent)
-                              .child(sp.branch)
-                          )
-                        )
                         .when(this.hoveredSpace === sp.id, (el) =>
                           el.child(
                             div()
@@ -329,6 +316,18 @@ export default class InboxSidebar extends View {
                           )
                         )
                     )
+                )
+                .when(Boolean(sp.branch), (el) =>
+                  el.child(
+                    div()
+                      .id(`sp-branch-${sp.id}`)
+                      .min_w(0)
+                      .truncate()
+                      .text_size(10.5)
+                      .text_color(sp.active ? t.accent : t.dim)
+                      .tooltip(sp.branch)
+                      .child(sp.branch)
+                  )
                 )
                 .when(Boolean(info?.hasInbox), (el) =>
                   el.child(

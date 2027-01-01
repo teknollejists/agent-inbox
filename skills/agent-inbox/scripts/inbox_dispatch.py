@@ -23,6 +23,9 @@ import sys
 import time
 from pathlib import Path
 
+from inbox_gate import Gate
+from inbox_quiet import defer as quiet_deferred, poll as poll_quiet
+
 HEADER_RE = re.compile(r"^- ([A-Za-z]+):(?:\s*(.*))?$")
 EXPECTED_HEADERS = frozenset(("ID", "To", "Kind", "Card", "Created"))
 SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -52,7 +55,7 @@ def reconcile_graph(dispatcher):
 def refresh_suggestions(dispatcher):
     """Refresh cached pre-assignment advice without blocking message delivery."""
     now = time.monotonic()
-    if now < getattr(dispatcher, "_next_scan", 0):
+    if now < getattr(dispatcher, "_next_scan", 0) or quiet_deferred(dispatcher):
         return
     dispatcher._next_scan = now + 120
     try:
@@ -67,6 +70,18 @@ def refresh_suggestions(dispatcher):
         print("Advice scan skipped", type(exc).__name__, file=sys.stderr, flush=True)
 
 
+def economy_request(ev, agent):
+    """Only opt-in requests to configured workers, never ordinary replies."""
+    config = ev.parents[2] / "config"
+    if not config.is_file():
+        return False
+    workers = re.search(r"(?m)^economy_workers=(.*)$", config.read_text(encoding="utf8"))
+    if not workers or agent not in {w.strip() for w in workers[1].split(",")}:
+        return False
+    message = (parse_event(ev) or {}).get("Message", "")
+    return bool(re.match(r"(?i)^(?:\[economy\]|economy-mode\b)", message))
+
+
 def worktree_hint(ev, agent, kind, card):
     """Return a packet reference only. Never inject generated text into terminal input."""
     inbox = ev.parents[2]
@@ -76,7 +91,10 @@ def worktree_hint(ev, agent, kind, card):
     hint = ""
     if agent == policy["lead"]:
         hint = " Before assigning, check agent-inbox-suggest CARD in the primary checkout. Suggestions never change ownership or holds."
-    if kind not in ("card-assigned", "changes-requested") or not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+[a-z]?", card):
+    if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+[a-z]?", card):
+        return hint
+    if kind not in ("card-assigned", "changes-requested") and not (
+            kind == "work-request" and agent != policy["lead"] and economy_request(ev, agent)):
         return hint
     try:
         result = subprocess.run(
@@ -84,12 +102,17 @@ def worktree_hint(ev, agent, kind, card):
              card, "--prepare", "--event", ev.name],
             cwd=inbox.parent, stdin=subprocess.DEVNULL, capture_output=True, text=True,
             timeout=225, check=True)
-        brief = Path(json.loads(result.stdout)["brief"])
+        row = json.loads(result.stdout)
+        brief = Path(row["brief"])
         if brief.parent == inbox.parent / ".git/inbox-run/briefs" and brief.is_file():
+            print(f"Context {ev.stem} {card}: {row.get('preparation', 'cached')}", flush=True)
             hint += f" After verifying the exact event, owner and holds, consult advisory brief {brief}."
+        else:
+            raise ValueError("Missing advisory brief")
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        hint += " Brief unavailable. Read the canonical card and exact event."
         print(f"Brief unavailable for {card}: {type(exc).__name__}", file=sys.stderr, flush=True)
-    return hint + (" Follow canonical worktree and gate rules. Reuse existing patterns, minimize changes, "
+    return hint + (" Follow canonical worktree and gate rules. Skip single-checkout start/finish. Read omitted criteria if preview truncates. Reuse existing patterns, minimize changes, "
                    "avoid duplicate reads and report concisely. Keep full evidence. For failed gates use "
                    "agent-inbox-diagnose --log PATH locally. Use RTK only for viewing verbose logs.")
 
@@ -138,6 +161,8 @@ def delivery_prompt(ev: Path, event_id: str, recipient: str, kind: str, card: st
     if kind not in ("card-assigned", "changes-requested") or not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", card):
         return prompt
     box = ev.parents[2]
+    if managed_policy(box):
+        return prompt
     try:
         config = (box / "config").read_text(encoding="utf8") if (box / "config").exists() else ""
         router = box / "router.json"
@@ -322,6 +347,7 @@ class Dispatcher:
         reset_exempt: set[str] | None = None,
     ) -> None:
         self.inbox = inbox.resolve()
+        self.gate = Gate(self.inbox)
         self.session = session
         inbox_hash = hashlib.sha256(str(self.inbox).encode("utf-8")).hexdigest()[:8]
         base_state = (state_dir or default_state_dir()).resolve()
@@ -407,6 +433,9 @@ class Dispatcher:
         return True
 
     def deliver_once(self) -> int:
+        poll_quiet(self)
+        if not self.gate.maintain():
+            return 0
         pending = self.inbox / "events" / "pending"
         if not pending.is_dir():
             return 0
@@ -444,6 +473,11 @@ class Dispatcher:
                 continue
             if now < self.cooldown_until.get(agent, 0.0):
                 continue
+            if quiet_deferred(self, agent):
+                continue
+            ticket = self.gate.prepare(ev, agent, kind)
+            if ticket is False:
+                continue
 
             ready, pane_id, used_label_fallback = self._resolve_target(agent)
             if not ready:
@@ -453,9 +487,13 @@ class Dispatcher:
                 print(f"[herdr-inbox-dispatch] {agent} has no pane_id; {event_id} remains pending", file=sys.stderr, flush=True)
                 continue
 
-            hint = worktree_hint(ev, agent, kind, card)
+            hint = ticket.hint if ticket else ""
+            if not ticket and self.gate.modes.get(agent) != "off":
+                hint = worktree_hint(ev, agent, kind, card)
             if hint and (not delivery_current(ev, fields, agent)
                          or self._resolve_target(agent)[:2] != (True, pane_id)):
+                continue
+            if marker.exists() or quiet_deferred(self, agent) or not self.gate.current(agent, ticket):
                 continue
             if not self._prepare_context(agent, pane_id, kind, card):
                 print(f"[herdr-inbox-dispatch] {agent} did not settle after /compact; {event_id} remains pending", file=sys.stderr, flush=True)
@@ -475,7 +513,9 @@ class Dispatcher:
                 )
                 continue
 
-            if hint and not delivery_current(ev, fields, agent):
+            if marker.exists() or quiet_deferred(self, agent) or not self.gate.current(agent, ticket):
+                continue
+            if not delivery_current(ev, fields, agent):
                 continue
             prompt = delivery_prompt(ev, event_id, recipient, kind, card) + hint
             if used_label_fallback:
@@ -498,6 +538,7 @@ class Dispatcher:
                 self._herdr("pane", "send-keys", pane_id, "enter")
 
             marker.touch()
+            self.gate.delivered(ticket)
             record_advice(self.inbox, kind, card, agent)
             self.cooldown_until[agent] = time.monotonic() + self.cooldown_seconds
             print(f"[herdr-inbox-dispatch] delivered {event_id} to {agent}", flush=True)
@@ -505,6 +546,7 @@ class Dispatcher:
         return delivered
 
     def run_forever(self) -> None:
+        self.gate.background()
         while True:
             self.deliver_once()
             refresh_suggestions(self)
@@ -528,6 +570,7 @@ class HcDispatcher:
         reset_exempt: set[str] | None = None,
     ) -> None:
         self.inbox = inbox.resolve()
+        self.gate = Gate(self.inbox)
         self.repo = (repo or self.inbox.parent).resolve()
         self.norm_repo = os.path.normcase(str(self.repo))
         inbox_hash = hashlib.sha256(str(self.inbox).encode("utf-8")).hexdigest()[:8]
@@ -607,6 +650,9 @@ class HcDispatcher:
         return True
 
     def deliver_once(self) -> int:
+        poll_quiet(self)
+        if not self.gate.maintain():
+            return 0
         pending = self.inbox / "events" / "pending"
         if not pending.is_dir():
             return 0
@@ -644,6 +690,11 @@ class HcDispatcher:
                 continue
             if now < self.cooldown_until.get(agent, 0.0):
                 continue
+            if quiet_deferred(self, agent):
+                continue
+            ticket = self.gate.prepare(ev, agent, kind)
+            if ticket is False:
+                continue
 
             term = self._find_terminal(agent)
             if not term or term.get("status") not in ("idle", "done"):
@@ -652,12 +703,16 @@ class HcDispatcher:
             if not addr:
                 continue
 
-            hint = worktree_hint(ev, agent, kind, card)
+            hint = ticket.hint if ticket else ""
+            if not ticket and self.gate.modes.get(agent) != "off":
+                hint = worktree_hint(ev, agent, kind, card)
             if hint:
                 latest = self._find_terminal(agent)
                 if (not latest or latest.get("address") != addr or latest.get("status") not in ("idle", "done")
                         or not delivery_current(ev, fields, agent)):
                     continue
+            if marker.exists() or quiet_deferred(self, agent) or not self.gate.current(agent, ticket):
+                continue
             if not self._prepare_context(agent, addr, kind, card):
                 continue
 
@@ -674,7 +729,9 @@ class HcDispatcher:
                 )
                 continue
 
-            if hint and not delivery_current(ev, fields, agent):
+            if marker.exists() or quiet_deferred(self, agent) or not self.gate.current(agent, ticket):
+                continue
+            if not delivery_current(ev, fields, agent):
                 continue
             prompt = delivery_prompt(ev, event_id, recipient, kind, card) + hint
             send_res = self._hc("send", addr, prompt)
@@ -682,6 +739,7 @@ class HcDispatcher:
                 continue
 
             marker.touch()
+            self.gate.delivered(ticket)
             record_advice(self.inbox, kind, card, agent)
             self.cooldown_until[agent] = time.monotonic() + self.cooldown_seconds
             print(f"[hc-inbox-dispatch] delivered {event_id} to {agent} ({addr})", flush=True)
@@ -689,6 +747,7 @@ class HcDispatcher:
         return delivered
 
     def run_forever(self) -> None:
+        self.gate.background()
         while True:
             self.deliver_once()
             refresh_suggestions(self)

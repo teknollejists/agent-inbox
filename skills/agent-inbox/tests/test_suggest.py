@@ -75,3 +75,58 @@ class AdvisoryTests(unittest.TestCase):
             self.assertEqual(d.deliver_once(), 0)
             asked.assert_called_once()
             hc.assert_not_called()
+
+    def test_tagged_worker_only_and_no_single_checkout_start(self):
+        box = s.BOX.resolve()
+        (box / "config").write_text("economy_workers=ui\n")
+        event = box / "events/pending/evt.md"
+        event.parent.mkdir(parents=True)
+        brief = s.STATE.resolve() / "briefs/test.md"
+        brief.parent.mkdir()
+        brief.write_text("local-generated-text")
+        result = subprocess.CompletedProcess([], 0, json.dumps({"brief": str(brief)}))
+        with patch.object(dispatch.subprocess, "run", return_value=result) as run:
+            for msg, target, expected in [("Economy-mode pilot", "ui", True), ("[economy] Check", "ui", True),
+                                          ("ACK Economy-mode", "ui", False), ("[economy] Check", "cp", False),
+                                          ("[economy] Check", "omp", False)]:
+                event.write_text(f"# Agent Inbox Event\n\n- ID: evt\n- To: {target}\n- Kind: work-request\n"
+                                 f"- Card: ANY-12a\n- Created: now\n- Message: {msg}\n")
+                run.reset_mock()
+                hint = dispatch.worktree_hint(event, target, "work-request", "ANY-12a")
+                self.assertEqual(run.called, expected)
+                self.assertEqual(str(brief) in hint, expected)
+                self.assertNotIn("local-generated-text", hint)
+            for kind in ("card-assigned", "changes-requested"):
+                self.assertNotIn("agent-inbox-run start", dispatch.delivery_prompt(event, "evt", "ui", kind, "UI-1"))
+
+    def test_long_card_event_board_and_cache(self):
+        text = self.text + "a" * 7000 + "\n## Acceptance\nLast check"
+        self.card.write_text(text)
+        board = s.BOX / "STATUS.md"
+        board.write_text("Current base")
+        event = s.BOX / "evt.md"
+        event.write_text("- Message: bounded read-only")
+        with patch.object(s.subprocess, "check_output", return_value="head"), \
+                patch.object(s, "prepare", return_value=("hint", {"source":"qwen"})) as prep:
+            first = s.packet("ANY-12a", text, self.cfg, event)
+            self.assertIn("Last check", prep.call_args.args[1])
+            self.assertIn("Current base", first.read_text())
+            self.assertIn("bounded read-only", first.read_text())
+            board.write_text("New base")
+            self.assertNotEqual(first, s.packet("ANY-12a", text, self.cfg, event))
+
+    def test_doctor_uses_effective_profile_and_route_precedence(self):
+        import inbox_doctor
+        (s.BOX / "done").mkdir()
+        (s.BOX / "config").write_text("mode=herdr\neconomy_workers=ui\n")
+        (s.BOX / "STATUS.md").touch()
+        Path("AGENTS.md").write_text(".agent-inbox/AGENTS.md")
+        (s.BOX / "AGENTS.md").write_text("| Agent id | Behind it | Role | Active |\n" + "".join(
+            f"| {lane} | {backend} | worker | yes |\n" for lane,backend in self.cfg["lanes"].items()))
+        self.cfg["routes"] = {"root":"cp"}
+        s.PROFILE.write_text(json.dumps(self.cfg))
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(inbox_doctor.check_repo(Path.cwd())[0], 0)
+            self.assertIn("entry 'ui' matches active", log.getvalue())
+            (s.BOX / "herdr.routes").write_text("root=missing\n")
+            self.assertGreater(inbox_doctor.check_repo(Path.cwd())[0], 0)

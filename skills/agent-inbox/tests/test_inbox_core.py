@@ -314,6 +314,7 @@ if args[:2] == ["ls", "--json"]:
             self.assertTrue((installed / "layouts" / "agent-inbox.json").is_file())
             self.assertTrue((installed / "themes" / "agent-inbox.json").is_file())
             self.assertTrue((installed / "mods" / "inbox-hud" / "main.js").is_file())
+            self.assertTrue((installed / "mods" / "inbox-hud" / "usage.py").is_file())
             self.assertTrue((installed / "mods" / "inbox-board" / "main.js").is_file())
             self.assertTrue((installed / "mods" / "inbox-graph" / "main.js").is_file())
             shared_data = json.loads((installed / "shared.json").read_text(encoding="utf-8"))

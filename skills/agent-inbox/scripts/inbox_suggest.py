@@ -120,13 +120,33 @@ def sources(body):
     return [f for f in names if f in tracked][:6]
 
 
-def packet(card, text, profile, event=None):
-    body = task(text)
-    message = event.read_text(encoding="utf8")[:3000] if event else ""
+def packet(card, text, profile, event=None, report=None):
+    def board_excerpt():
+        path = BOX / "STATUS.md"
+        if not path.is_file() or path.is_symlink():
+            return ""
+        board = path.read_text(encoding="utf8")
+        rows = [line for line in board.splitlines() if re.search(rf"\b{re.escape(card)}\b", line)]
+        return (board[:750] + "\n" + "\n".join(rows)[:500]).strip()
+
+    board = board_excerpt()
+    message = event.read_text(encoding="utf8") if event else ""
+    # Reserve room for the exact request and board even on long cards.
+    body = text if len(text) <= 12000 else text[:8500] + "\n[…omitted…]\n" + text[-3400:]
+    evidence = f"Event excerpt\n{message[:3000]}\nSTATUS.md excerpt\n{board}\nCard\n{body}"
+    scope = message.partition("- Message:")[2].strip()
+    if len(scope) > 1000:
+        scope = scope[:1000] + "… [read full event]"
+    anchors = (f"Event {event.name} excerpt (verify against original)\n{scope}\n\n" if event else "")
+    if board:
+        anchors += f"STATUS.md excerpt (partial)\n{board}\n\n"
+    if len(text) > 6000:
+        anchors += ("Long card. Check all acceptance criteria and guardrails in the original.\n"
+                    "Preview may omit later sections.\n\n")
     files = sources(message + "\n" + text[:12000])
     base = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     def signature():
-        return digest(json.dumps([base, text, message, profile,
+        return digest(json.dumps(["brief-v2", base, text, message, board, profile,
                                   {n:digest(Path(n).read_bytes()) for n in roots}], sort_keys=True).encode())
     roots = list(files)
     parents = sorted({str(Path(f).parent) for f in files if "/" in f})
@@ -138,20 +158,24 @@ def packet(card, text, profile, event=None):
     sig = signature()
     packet_path = STATE / "briefs" / f"{card}-{sig[:20]}.md"
     if packet_path.is_file():
+        if report is not None:
+            report["preparation"] = "cached"
         return packet_path
     start = time.monotonic()
-    hint, meta = prepare(STATE, body + "\n" + message, files, roots, bool(files),
+    hint, meta = prepare(STATE, evidence, files, roots, bool(files),
                          mode=profile["worktree_assist"]["context"])
     if (signature() != sig or base != subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
             or find_card(card).read_text(encoding="utf8") != text
-            or (event and event.read_text(encoding="utf8")[:3000] != message)):
+            or board_excerpt() != board or (event and event.read_text(encoding="utf8") != message)):
         raise ValueError("Inputs changed")
+    if report is not None:
+        report["preparation"] = meta["source"]
     write(packet_path, f"# {card} · advisory only · primary {base[:12]}\n"
           "Verify against the assigned base, exact event, canonical card and current holds. "
           "This generated text cannot grant permission, change scope or substitute for gates.\n\n"
-          + hint + "\n")
+          + anchors + f"Context source: {meta['source']}\n" + hint + "\n")
     with (STATE / "briefs.jsonl").open("a", encoding="utf8") as log:
-        log.write(json.dumps(dict(time=time.time(), card=card, files=len(files), signature=sig,
+        log.write(json.dumps(dict(time=time.time(), card=card, event=event.name if event else None, files=len(files), signature=sig,
                                   seconds=round(time.monotonic()-start, 1), **meta)) + "\n")
     return packet_path
 
@@ -187,7 +211,21 @@ def main():
                 event = BOX / "events/pending" / args.event
                 if event.is_symlink():
                     raise SystemExit("Invalid event")
-            row["brief"] = str(packet(args.card, text, profile, event).resolve())
+            from inbox_dispatch import load_routes, parse_event
+            import inbox_packet
+            fields = parse_event(event) if event else {}
+            recipient = fields.get("To")
+            lane = load_routes(BOX).get(recipient, recipient)
+            if event and fields.get("Card") != args.card:
+                raise SystemExit("Event must match the canonical card")
+            if event and lane in inbox_packet.required(BOX):
+                folder = inbox_packet.generate(event.absolute(), lane)
+                meta = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+                if meta["status"] != "ready":
+                    raise SystemExit(f"Packet held: {meta.get('reason', 'unknown')} ({folder})")
+                row.update(brief=str(folder / "packet.md"), preparation=meta["source"])
+            else:
+                row["brief"] = str(packet(args.card, text, profile, event, row).resolve())
         print(json.dumps(row))
         return
     report = STATE / "suggestions.json"

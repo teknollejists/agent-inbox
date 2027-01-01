@@ -27,7 +27,7 @@ def fingerprint(files):
     return {name: digest(Path(name).read_bytes()) if Path(name).is_file() else None for name in files}
 
 
-def graph_neighbors(state, files, roots):
+def graph_neighbors(state, files, roots, *, blobs=None):
     """Keep a tracked-source mirror in Git state for Graphify's incremental AST cache."""
     if not shutil.which("graphify"):
         return "", "unavailable"
@@ -49,13 +49,23 @@ def graph_neighbors(state, files, roots):
     try:
         mirror = work / "source"
         mirror.mkdir(exist_ok=True)
-        paths = subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0")
+        paths = (blobs if blobs is not None else
+                 subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0"))
         index = work / "manifest.json"
         previous = json.loads(index.read_text()) if index.exists() else {}
         current = {}
         repo_root = Path.cwd().resolve()
         for name in paths:
             src = Path(name)
+            if blobs is not None:
+                # Packet builds use a disposable mirror of immutable Git objects.
+                if (src.suffix.lower() in CODE | {".cjs", ".mjs"} and not src.is_absolute() and ".." not in src.parts
+                        and not SKIP.intersection(src.parts)):
+                    dest = mirror / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(blobs[name])
+                    current[name] = digest(blobs[name])
+                continue
             if (src.suffix.lower() not in CODE or SKIP.intersection(src.parts)
                     or not src.is_file() or src.resolve() != repo_root / src or src.stat().st_size > 1000000):
                 continue
@@ -129,8 +139,9 @@ def prepare(state, body, files, roots, use_graph, mode="local"):
         metadata.update(prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
         if hint.strip():
             return hint.strip()[:900], dict(metadata, source="qwen")
-    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, IndexError):
-        pass
+        metadata["fallback_reason"] = "empty response"
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, IndexError) as exc:
+        metadata["fallback_reason"] = type(exc).__name__
     return graph[:900] or "Use the original card and acceptance checks.", dict(metadata, source="fallback")
 
 

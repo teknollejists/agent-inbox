@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from herdr_project import worker_lanes
 from inbox_dispatch import record_advice
 from inbox_lane import main
+from inbox_packet import lane_modes
 
 
 class LaneTests(unittest.TestCase):
@@ -22,6 +23,30 @@ class LaneTests(unittest.TestCase):
         self.box.mkdir()
         (self.box / "AGENTS.md").write_text("| ui | cursor | role | yes |\n")
         self.profile = self.state / "herdr-profile.json"
+
+    def test_lane_modes_are_independent_of_provider_and_economy_workers(self):
+        self.profile.write_text(json.dumps(dict(lanes={"cp":"codex","ui":"cursor-agent","edge":"omp-thinkingcap"},
+                                                worktree_assist={"lead":"cp","context":"local"})))
+        config = self.box / "config"
+        config.write_text("# inputs\npreprocess_required=ui\npreprocess_keep_days=7\n")
+        def set_mode(lane, mode):
+            main(["--repo", str(self.repo), lane, "--preprocess", mode])
+        set_mode("edge", "on")
+        self.assertEqual(lane_modes(self.box), {"ui":"required","edge":"required"})
+        for backend in ("omp", "cursor", "codex"):
+            main(["--repo", str(self.repo), "ui", backend])
+            self.assertEqual(lane_modes(self.box)["ui"], "required")
+        set_mode("edge", "off")
+        self.assertEqual(lane_modes(self.box), {"ui":"required","edge":"off"})
+        set_mode("ui", "optional")
+        self.assertEqual(lane_modes(self.box), {"edge":"off"})
+        self.assertTrue(config.read_text().startswith("# inputs\npreprocess_keep_days=7\n"))
+        self.assertNotIn("economy_workers", config.read_text())
+        prior = config.read_bytes()
+        for lane in ("cp", "missing"):
+            with self.assertRaises(SystemExit):
+                set_mode(lane, "required")
+        self.assertEqual(prior, config.read_bytes())
 
     def test_switch_preserves_routes_and_holds(self):
         self.profile.write_text(json.dumps(dict(lanes={"sec": "omp-thinkingcap"}, routes={"root": "cp"})))

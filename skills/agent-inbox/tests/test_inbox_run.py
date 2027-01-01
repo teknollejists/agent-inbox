@@ -40,6 +40,18 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_managed_preview_reports_omissions_without_model(self):
+        profile = self.root / ".git/inbox-run/herdr-profile.json"
+        profile.parent.mkdir()
+        profile.write_text('{"worktree_assist":{"context":"local"}}')
+        preview = self.cli("preview", "UI-1", "dev")
+        self.assertIn("partial or omitted", preview)
+        self.assertNotIn("TRUNCATED", preview)
+        self.card.write_text(self.card.read_text().replace("fix", "a" * 7000))
+        preview = self.cli("preview", "UI-1", "dev")
+        self.assertIn("Read omitted criteria", preview)
+        self.assertFalse((profile.parent / "briefs.jsonl").exists())
+
     def test_cycle(self):
         other_card = self.box / "tasks/UI-10-other.md"
         other_card.write_text("# UI-10\n- Owner: dev\n- Status: todo\n- Depends: —\n## Scope\nlater\n")
