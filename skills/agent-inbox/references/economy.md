@@ -114,3 +114,47 @@ up to 16,000 source bytes across the beginning and end. Check the originals
 when the middle was omitted. No cloud fallback, edits, gate reruns, notification
 or status changes. Treat the result as a hypothesis. Verify it with a focused
 test before acting. Skip repeated diagnoses of the same failure.
+
+## Compare whole batches with Cursor exports
+
+Preselect similar committed todo cards. Keep the lane, complexity mix,
+acceptance bar, review process and time budget comparable. Alternate baseline
+and hybrid batches to reduce time-of-day and learning effects. Use distinct
+batch names. The helper observes work and never changes routing.
+
+```sh
+agent-inbox-measure start baseline UI-101 UI-102 UI-103
+# Run the baseline. Include review, fixes and final acceptance commits.
+agent-inbox-measure stop baseline
+agent-inbox-measure report baseline --cursor /path/to/usage.csv
+```
+
+Repeat with a matched hybrid batch. One complete CSV export per account
+must cover each UTC window (start inclusive, stop exclusive). Use Date
+with timezone and Total Tokens. Optional columns are Cache Read, Output
+Tokens and Cost. Re-running the report reads the file afresh. Empty data
+is unknown. Export costs may differ from actual charges.
+
+Default output shows account totals only. If the export includes Conversation
+ID, pass repeated `--conversation ID` options for every relevant session,
+including retries and reviews. Otherwise use `--exclusive` only after confirming
+this batch alone used that account during the entire window. Do not treat
+shared account activity as attributable by timestamp. Check export coverage
+and allow for delayed usage events. No entries are attributed automatically.
+
+The numerator includes all selected usage, even failed attempts and unfinished
+work. The denominator counts only preselected cards committed in done/ with
+done status by the cutoff. Zero completions leaves the ratio undefined.
+Batch boundaries and Git revisions are stored under Git's inbox-run directory.
+Observed gate and handback counts are limited to instrumented helpers.
+
+Compare total tokens, cached reads, output, reported cost per acceptance,
+acceptance rate and elapsed hours. Cursor is one provider. Sum independently
+attributed provider costs before dividing by the same accepted count to
+measure total frontier spend. Track local inference time separately.
+
+For a standalone account breakdown, run `agent-inbox-measure analyze /path/to/usage.csv`.
+Local days use the computer's timezone. Token totals include only rows with
+reported counts. Missing rows are counted separately. When cost labels such
+as Included or Free occur, the numeric subtotal is only the sum of rows
+with a price, never a total account cost.

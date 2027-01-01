@@ -40,6 +40,29 @@ def setup(root):
         subprocess.run(["git", *cmd.split()], cwd=root, check=True)
 
 
+class GraphLockTests(unittest.TestCase):
+    @patch.object(context.shutil, "which", return_value="graphify")
+    def test_parallel_reader_waits_for_mirror(self, which):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            guard = state / "graph/building"
+            guard.mkdir(parents=True)
+            with patch.object(context.time, "sleep", side_effect=lambda _: guard.rmdir()), \
+                    patch.object(context.subprocess, "check_output", return_value=b""):
+                self.assertEqual(context.graph_neighbors(state, [], ["src"]), ("", "empty"))
+            self.assertFalse(guard.exists())
+
+    @patch.object(context.shutil, "which", return_value="graphify")
+    def test_busy_mirror_is_never_stolen(self, which):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            guard = state / "graph/building"
+            guard.mkdir(parents=True)
+            with patch.object(context.time, "monotonic", side_effect=[0, 2]):
+                self.assertEqual(context.graph_neighbors(state, [], ["src"]), ("", "busy"))
+            self.assertTrue(guard.exists())
+
+
 @unittest.skipIf(os.name == "nt", "requires Bash project helpers")
 class RouterTests(unittest.TestCase):
     def setUp(self):

@@ -156,6 +156,18 @@ Graphify context and sends the assignment. Omit `"frontier"` on a lane for
 all-local `omp-thinkingcap` projects, or toggle `agent-inbox-route --set-mode local`
 and `hybrid` when paid worker quota changes. Do not send a duplicate event.
 
+**Lab decisions.** When `agent-inbox-lab status` shows a configured policy,
+the designated lead can request a scoped decision before pausing for routine lab
+work. Follow [the lab guide](references/lab-decisions.md). Explicit approval
+requirements and denials still require the operator.
+
+**Card graph.** Use `agent-inbox-graph [ID] --open` to trace dependencies,
+blockers, parent/child links and related cards. Add `--watch` for updates.
+Use `--view summary` for compact impact and chain information. Treat candidate
+and parallel lists as advice. Respect all existing ownership, hold and gate rules.
+Keep explicit links in the card header using `Depends`, `Blocked by`, `Parent`,
+`Children` or `Related`. Check the original card for scheduling conditions.
+
 **Optional economy mode.** When the dispatcher requests `agent-inbox-run`, follow
 [the pilot workflow](references/economy.md). Start replaces readiness check and claim.
 Finish replaces the lane gate, report, handback and optional review notification.
@@ -330,6 +342,13 @@ Check `.agent-inbox/config` (`mode=base|herdr|launcher`, `lab=yes|no`, optional 
 - **`mode=herdr` or `mode=launcher`:** Read [references/herdr-mode.md](references/herdr-mode.md) and [references/event-protocol.md](references/event-protocol.md) for event-driven multi-pane dispatch (`agent-inbox-notify`, `herdr-inbox-dispatch`, `herdr-project`, `herdr-inbox-prune`, `SUSPENDED-RECIPIENTS`). Also read [references/economy.md](references/economy.md) when `economy_workers` or `agent-inbox-run` is active, and [references/routing.md](references/routing.md) when `.agent-inbox/router.json` is present.
 
 ### Automated setup, economy & routing CLIs
+
+For new projects or changes to model capacity and spending goals, use the
+[setup interview](references/setup-interview.md) in the current conversation.
+From a shell, `agent-inbox-init --interview codex` starts one interactively.
+The original wizard and scripted initialization remain available.
+Ask about an optional [watchdog pane](references/watchdog.md) before opening
+a Herdr workspace. Keep its timer and authority specific to the checkout.
 
 - `scripts/agent-inbox-init` — interactive wizard (also supports `--non-interactive` flags) that sets up `.agent-inbox/`, policy docs (`templates/policies/`), root `AGENTS.md` links, optional `herdr.routes` + `SUSPENDED-RECIPIENTS`, and optional `herdr-launch` registration.
 - `scripts/agent-inbox-doctor` — verifies `.agent-inbox/config`, `AGENTS.md` lane table columns, `herdr.routes` targets, optional `economy_workers` and `router.json` gate/backend wiring, local endpoint settings, CLI tools on `PATH`, and launcher favorites.

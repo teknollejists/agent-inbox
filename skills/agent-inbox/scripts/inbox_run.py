@@ -15,7 +15,7 @@ import tempfile
 from inbox_context import compress, digest, fingerprint
 from inbox_policy import history, policy, scope, worker_rules
 from inbox_local import local_endpoint, triage
-from inbox_notify import create_event, find_primary_worktree
+from inbox_notify import create_event, find_primary_worktree, refresh_graph
 
 ID = r"[A-Z][A-Z0-9]*-[0-9]+"
 BOX = Path(".agent-inbox")
@@ -39,6 +39,8 @@ def record(state, card, action, **values):
     row = dict(time=now(), card=card, action=action, **values)
     with (state / "usage.jsonl").open("a", encoding="utf8") as out:
         out.write(json.dumps(row) + "\n")
+    if action in ("route", "start", "handback", "provider"):
+        refresh_graph(BOX.parent)
 
 
 @contextmanager
@@ -111,6 +113,11 @@ def ready_card(card, path, text):
         for dep in re.split(r"[,\s]+", deps):
             require(re.fullmatch(ID, dep), "Unsupported dependency format")
             lookup("done", dep)
+    # Rebuild from sources at the claim boundary, never trust a cached clearance.
+    from inbox_graph import build
+    node = next((n for n in build(BOX.parent.resolve())["nodes"] if n["id"] == card), None)
+    require(node and node.get("candidate"), "Graph review required: " +
+            ", ".join((node or {}).get("reasons", ["unknown card"])))
     gate = gate_for(card)
     ready = subprocess.check_output(["bash", str(SCRIPTS / "next-ready.sh"), card.split("-")[0]], text=True)
     label = "START" if status == "todo" else "FIX"

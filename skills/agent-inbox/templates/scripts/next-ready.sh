@@ -16,7 +16,7 @@ dep_done() {
 }
 dep_met() {  # every ID on the card's Depends line must exist in done/
   local f="$1" ok=1 id
-  for id in $(grep -iE 'depends:' "$f" | head -1 | grep -oE '[A-Z][A-Z0-9]*-[0-9]+'); do
+  for id in $(sed '/^## /q' "$f" | grep -iE '^([-*+] +)?(\*\*)?(depends|blocked[- ]by):' | grep -oE '[A-Z][A-Z0-9]*(-[A-Za-z][A-Za-z0-9]*)*-[0-9]+[a-z]?'); do
     dep_done "$id" || ok=0
   done
   echo "$ok"

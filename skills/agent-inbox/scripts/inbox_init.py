@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -338,9 +339,41 @@ def init_repo(
     return inbox
 
 
+INTERVIEW_AGENTS = {
+    "codex": ["codex"], "claude": ["claude"], "gemini": ["gemini", "-i"],
+    "cursor": ["cursor-agent"],
+}
+
+
+def interview(repo: Path, backend: str) -> int:
+    """Open an interactive planning session without initializing or dispatching."""
+    repo = repo.resolve()
+    if not repo.is_dir():
+        raise SystemExit(f"Directory not found: {repo}")
+    guide = Path(__file__).resolve().parents[1] / "references" / "setup-interview.md"
+    tools = detect_cli_agents() + [name for name in ("herdr", "hc", "graphify", "rtk", "llama-server",
+                                                   "nvidia-smi") if shutil.which(name)]
+    prompt = (guide.read_text(encoding="utf8")
+              + "\n\nUse this Agent Inbox scripts directory for this checkout and its dispatcher: "
+              + str(Path(__file__).resolve().parent)
+              + "\nDetected commands (availability only): "
+              + (", ".join(tools) or "none") + ". Existing inbox: "
+              + ("yes" if (repo / ".agent-inbox").exists() else "no"))
+    if backend == "print":
+        print(prompt)
+        return 0
+    cmd = INTERVIEW_AGENTS[backend]
+    binary = shutil.which(cmd[0])
+    if not binary:
+        raise SystemExit(f"{cmd[0]} not found. Use --interview print in your preferred assistant.")
+    return subprocess.run([binary, *cmd[1:], prompt], cwd=repo).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize .agent-inbox/ in a repository.")
     parser.add_argument("repo", nargs="?", default=".", help="Repository path (default: current directory)")
+    parser.add_argument("--interview", choices=["print", *INTERVIEW_AGENTS],
+                        help="Open a setup interview in a chosen CLI or print the guide for another agent")
     parser.add_argument("--mode", default="", choices=["", "base", "herdr", "launcher"])
     parser.add_argument("--project", default="")
     parser.add_argument("--branch", default="")
@@ -353,6 +386,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--non-interactive", action="store_true")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
+
+    if args.interview:
+        if any(v for k, v in vars(args).items() if k not in ("repo", "interview")):
+            parser.error("Use --interview with just the repository path. Apply init options after planning.")
+        return interview(Path(args.repo), args.interview)
 
     init_repo(
         Path(args.repo),

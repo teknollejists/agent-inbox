@@ -168,7 +168,6 @@ def check_repo(repo: Path) -> tuple[int, int]:
 
     uses_local_llm = (
         economy_local == "yes"
-        or router_file.is_file()
         or any("omp-thinkingcap" in behind for behind in active_backends.values())
     )
     if uses_local_llm:
@@ -185,6 +184,8 @@ def check_repo(repo: Path) -> tuple[int, int]:
             fail(f"invalid router.json: {exc}")
             rdata = None
         if isinstance(rdata, dict):
+            if type(rdata.get("require_frontier_allowance", False)) is not bool:
+                fail("require_frontier_allowance must be a boolean")
             overseer = rdata.get("overseer")
             rlanes = rdata.get("lanes")
             if not isinstance(overseer, str) or overseer not in active_backends:
@@ -211,15 +212,24 @@ def check_repo(repo: Path) -> tuple[int, int]:
                         or entry.get("local_only", rdata.get("local_only", False))
                         or front is None
                     )
-                    expected_people = [overseer, loc, front] if front is not None else [overseer, loc]
-                    if not (
-                        isinstance(loc, str)
-                        and (front is None or isinstance(front, str))
-                        and len(set(expected_people)) == len(expected_people)
-                    ):
-                        fail(f"router.json lane {prefix} needs distinct overseer, local (and optional frontier) IDs")
+                    implementation = entry.get("implementation", rdata.get("implementation", "auto"))
+                    context = entry.get("context", rdata.get("context", "local" if loc else "card"))
+                    if context not in ("card", "graph", "local") or implementation not in ("auto", "frontier"):
+                        fail(f"router.json lane {prefix} has invalid context or implementation")
+                    if context == "local" and not uses_local_llm:
+                        try:
+                            local_endpoint(inbox)
+                        except ValueError as exc:
+                            fail(f"invalid local endpoint setting: {exc}")
+                    if loc is None and (implementation != "frontier" or lane_local_only):
+                        fail(f"router.json lane {prefix} requires a local worker or explicit frontier implementation")
+                    if implementation == "frontier" and not front:
+                        fail(f"router.json lane {prefix} needs a frontier worker")
+                    people = [overseer] + [w for w in (loc, front) if w is not None]
+                    if not all(isinstance(w, str) and w for w in people) or len(set(people)) != len(people):
+                        fail(f"router.json lane {prefix} needs distinct overseer and worker IDs")
                     else:
-                        if loc not in active_backends or "omp-thinkingcap" not in active_backends.get(loc, ""):
+                        if loc is not None and "omp-thinkingcap" not in active_backends.get(loc, ""):
                             fail(f"router.json lane {prefix} local worker '{loc}' must be active with omp-thinkingcap backend")
                         if front is not None and not lane_local_only:
                             if front not in active_backends or active_backends.get(front) in ("omp", "omp-thinkingcap"):
@@ -232,7 +242,7 @@ def check_repo(repo: Path) -> tuple[int, int]:
                     elif gate != "all" and not (inbox / "scripts" / f"verify-{gate}.sh").is_file():
                         fail(f"router.json lane {prefix} gate '{gate}' missing .agent-inbox/scripts/verify-{gate}.sh")
                     else:
-                        mode_lbl = f"local-only: {loc}" if lane_local_only else f"{loc} / {front}"
+                        mode_lbl = f"local-only: {loc}" if lane_local_only else f"{loc} / {front}" if loc else f"frontier: {front}"
                         ok(f"router.json lane {prefix} ({mode_lbl} -> gate {gate}) verified")
 
     if lab == "yes":

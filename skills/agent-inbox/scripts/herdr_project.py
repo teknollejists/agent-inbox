@@ -43,6 +43,7 @@ LOCAL_OMP = local_omp_cmd()
 
 BACKEND_CMDS = {
     "codex": "codex",
+    "codex-legacy-goals": "codex-legacy-goals",
     "openai-codex": "codex",
     "claude": "claude",
     "claude-code": "claude",
@@ -287,7 +288,7 @@ def _supports_kitty_graphics(env: dict[str, str] | None = None) -> bool:
     return any(tok in term or tok in prog for tok in ("ghostty", "kitty", "wezterm"))
 
 
-def _herdr_env_for_session(session: str, sdir: Path) -> dict[str, str]:
+def _herdr_env_for_session(session: str, sdir: Path, repo: Path | None = None) -> dict[str, str]:
     """Build per-session HERDR_CONFIG_PATH with the DevTools Glass theme & Kitty graphics."""
     env = dict(os.environ)
     if env.get("AGENT_INBOX_NO_THEME") == "1":
@@ -348,6 +349,11 @@ def _herdr_env_for_session(session: str, sdir: Path) -> dict[str, str]:
         else:
             patched += "\n[experimental]\nkitty_graphics = true\n"
 
+    if repo and os.name != "nt" and "prefix+alt+g" not in patched.lower():
+        graph = Path(__file__).resolve().with_name("inbox_graph.py")
+        command = shlex.join([sys.executable, str(graph), "--repo", str(repo.resolve()), "--tui"])
+        patched += ('\n[[keys.command]]\nkey = "prefix+alt+g"\ntype = "popup"\n'
+                    'width = "100%"\nheight = "100%"\ncommand = ' + json.dumps(command, ensure_ascii=False) + '\n')
     derived.write_text(patched, encoding="utf-8")
     env["HERDR_CONFIG_PATH"] = str(derived)
     return env
@@ -378,6 +384,46 @@ def parse_active_lanes(agents_md: Path) -> list[tuple[str, str]]:
             subtokens = [st for t in tokens for st in t.split("-") if st]
             cmd = next((cmds[st] for st in subtokens if st in cmds), tokens[0] if tokens else "codex")
         lanes.append((lid, cmd))
+    return lanes
+
+
+def worker_lanes(repo: Path) -> list[tuple[str, str]]:
+    box = repo / ".agent-inbox"
+    active = dict(parse_active_lanes(box / "AGENTS.md"))
+    profile = repo / ".git/inbox-run/herdr-profile.json"
+    if not profile.is_file():
+        return list(active.items())
+    data = json.loads(profile.read_text(encoding="utf8"))
+    # Legacy registries require an explicit roster. Modern boards inherit new lanes.
+    roster = data.get("lanes", data.get("overrides", {}))
+    if not isinstance(roster, dict) or any(
+        not re.fullmatch(r"[a-z][a-z0-9_.-]*", key) or not isinstance(val, str)
+        or val not in BACKEND_CMDS for key, val in roster.items()
+    ):
+        raise SystemExit("Invalid local Herdr roster")
+    if "lanes" in data:
+        active = dict.fromkeys(roster, "")
+    for key, val in roster.items():
+        if key in active:
+            active[key] = (local_omp_cmd(local_endpoint(box)[0])
+                           if val == "omp-thinkingcap" else BACKEND_CMDS[val])
+    return list(active.items())
+
+
+def launch_lanes(repo: Path, session: str = "") -> list[tuple[str, str]]:
+    """Preserve the board roster. Only the launcher adds the supervisor pane."""
+    from inbox_watchdog import config
+    lanes = worker_lanes(repo)
+    cfg = config(repo)
+    if cfg and lanes:
+        names = {name for name, _ in lanes}
+        if "watchdog" in names or not set(cfg["targets"]) <= names:
+            raise SystemExit("Watchdog needs unique active targets and a free watchdog pane name")
+        cmd = [sys.executable, str(Path(__file__).resolve().with_name("inbox_watchdog.py")),
+               "run", "--repo", str(repo)]
+        if session:
+            cmd.extend(["--session", session])
+        lanes.append(("watchdog", shlex.join(cmd)))
     return lanes
 
 
@@ -513,20 +559,26 @@ def _stop_dispatcher_pid(pid_file: Path, token: str) -> None:
     pid_file.unlink(missing_ok=True)
 
 
-def _find_app_space(app_bin: str, repo: Path) -> str:
+def _find_app_space(app_bin: str, repo: Path, *, verify: bool = False) -> str:
     norm_repo = os.path.normcase(str(repo.resolve()))
     ls_res = subprocess.run([app_bin, "ls"], capture_output=True, text=True, check=False)
     if ls_res.returncode != 0:
+        if verify:
+            raise RuntimeError("Could not verify Desktop space list")
         return ""
     try:
-        spaces = (json.loads(ls_res.stdout) or {}).get("spaces", [])
-    except (json.JSONDecodeError, TypeError, AttributeError):
+        spaces = json.loads(ls_res.stdout)["spaces"]
+        if not isinstance(spaces, list):
+            raise ValueError("invalid Desktop space list")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        if verify:
+            raise RuntimeError("Invalid Desktop space list")
         return ""
     for sp in spaces:
         folder = sp.get("folder") or ""
         if folder and os.path.normcase(str(Path(folder).resolve())) == norm_repo:
             return str(sp.get("id") or "")
-        if sp.get("name") == repo.name:
+        if not folder and sp.get("name") == repo.name:
             for tb in sp.get("tabs") or []:
                 for pn in tb.get("panes") or []:
                     cwd = pn.get("cwd") or ""
@@ -535,29 +587,67 @@ def _find_app_space(app_bin: str, repo: Path) -> str:
     return ""
 
 
+def _hc_addresses(hc_bin: str, repo: Path) -> set[str]:
+    """The compact hc listing omits labels. Filter at the server instead."""
+    label = "inbox.repo=" + os.path.normcase(str(repo.resolve()))
+    result = subprocess.run([hc_bin, "ls", "--json", "--label", label],
+                            capture_output=True, text=True, timeout=5, check=True)
+    rows = json.loads(result.stdout)["terminals"]
+    if not isinstance(rows, list):
+        raise ValueError("invalid terminal inventory")
+    addresses = set()
+    for row in rows:
+        addr = row["address"]
+        if not isinstance(addr, str) or not re.fullmatch(r"[\w][\w:.-]*", addr):
+            raise ValueError("invalid terminal address")
+        if row.get("state") != "finished":
+            addresses.add(addr)
+    return addresses
+
+
+def _stop_hc_terminals(hc_bin: str, repo: Path, expected: set[str]) -> None:
+    """Revalidate each survivor, then require two consecutive empty inventories."""
+    attempted = set()
+    empty = False
+    for _ in range(12):
+        live = _hc_addresses(hc_bin, repo)
+        if not live and empty:
+            return
+        empty = not live
+        for addr in sorted((live & expected) - attempted):
+            detail = subprocess.run([hc_bin, "get", addr, "--json"], capture_output=True,
+                                    text=True, check=False, timeout=5)
+            if detail.returncode:
+                continue  # Space close can finish between ls and get.
+            term = json.loads(detail.stdout)
+            labels = term.get("labels") or {}
+            if (term.get("address") != addr or term.get("state") != "live"
+                    or labels.get("inbox.repo") != os.path.normcase(str(repo.resolve()))):
+                continue
+            attempted.add(addr)
+            # A racing close can also win here. The fresh inventory decides success.
+            subprocess.run([hc_bin, "kill", addr], capture_output=True, check=False, timeout=10)
+        time.sleep(0.2)
+    raise RuntimeError("Terminal shutdown unverified: " + (", ".join(sorted(live)) or "inventory changed"))
+
+
 def project_status(repo: Path) -> str:
     """Return 'running (app)', 'running (tui)', or 'stopped'."""
     if not repo.is_dir():
         return "MISSING"
     repo = repo.resolve()
-    norm_repo = os.path.normcase(str(repo))
-
     app_bin = find_binary("herdr-app")
     if app_bin and _find_app_space(app_bin, repo):
         return "running (app)"
 
     hc_bin = find_binary("hc") or find_binary("herdr-core")
     if hc_bin:
-        hc_ls = subprocess.run([hc_bin, "ls", "--json"], capture_output=True, text=True, check=False)
-        if hc_ls.returncode == 0:
-            try:
-                for t in (json.loads(hc_ls.stdout) or {}).get("terminals", []):
-                    labels = t.get("labels") or {}
-                    tr = os.path.normcase(str(labels.get("inbox.repo") or ""))
-                    if tr == norm_repo:
-                        return "running (app)"
-            except (json.JSONDecodeError, TypeError, AttributeError):
-                pass
+        try:
+            if _hc_addresses(hc_bin, repo):
+                return "running (app)"
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+            if not find_running_tui_session(repo):
+                return "unknown (hc unavailable)"
 
     if find_running_tui_session(repo):
         return "running (tui)"
@@ -595,7 +685,7 @@ def launch_project_app(repo: Path, *, resume: bool = False, no_attach: bool = Fa
     if not agents_md.is_file():
         raise SystemExit(f"herdr_project: missing {agents_md} (run inbox_init.py first)")
 
-    lanes = parse_active_lanes(agents_md)
+    lanes = launch_lanes(repo)
     if not lanes:
         raise SystemExit(f"herdr_project: no active lanes found in {agents_md}")
 
@@ -768,13 +858,13 @@ def launch_project_tui(repo: Path, *, resume: bool = False, no_attach: bool = Fa
     if not agents_md.is_file():
         raise SystemExit(f"herdr_project: missing {agents_md} (run inbox_init.py first)")
 
-    lanes = parse_active_lanes(agents_md)
+    session = active_tui_session_for(repo)
+    lanes = launch_lanes(repo, session)
     if not lanes:
         raise SystemExit(f"herdr_project: no active lanes found in {agents_md}")
 
-    session = active_tui_session_for(repo)
     sdir = state_dir()
-    herdr_env = _herdr_env_for_session(session, sdir)
+    herdr_env = _herdr_env_for_session(session, sdir, repo)
     creationflags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS if os.name == "nt" else 0
 
     _set_window_title(repo.name)
@@ -885,6 +975,8 @@ def launch_project_tui(repo: Path, *, resume: bool = False, no_attach: bool = Fa
         agent_root = first_pane
 
     agent_panes = _build_agent_grid(session, agent_root, len(lanes), repo, herdr_env)
+    if len(agent_panes) < len(lanes):
+        print("[herdr-project] missing panes: " + ", ".join(k for k, _ in lanes[len(agent_panes):]), file=sys.stderr)
     for (lid, cmd), pid in zip(lanes, agent_panes):
         run_herdr(session, "pane", "rename", pid, lid, env=herdr_env)
         launch_cmd = f"{cmd} --resume" if (resume and cmd in ("codex", "claude")) else cmd
@@ -939,44 +1031,35 @@ def stop_project(repo: Path) -> None:
     _stop_dispatcher_pid(sdir / f"hc-inbox-dispatch-{session}.pid", f"hc:{session}")
 
     stopped_any = False
-    stopped_app_or_hc = False
     app_bin = find_binary("herdr-app")
-    if app_bin:
-        sp_id = _find_app_space(app_bin, repo)
-        if sp_id:
-            _app_do(app_bin, "space.close", {"id": sp_id, "confirmed": True})
-            print(f"[herdr-project] closed Herdr Desktop App space {sp_id} ({repo.name})")
-            stopped_any = True
-            stopped_app_or_hc = True
-
     hc_bin = find_binary("hc") or find_binary("herdr-core")
-    if hc_bin:
-        norm_repo = os.path.normcase(str(repo))
-        hc_ls = subprocess.run([hc_bin, "ls", "--json"], capture_output=True, text=True, check=False)
-        if hc_ls.returncode == 0:
-            try:
-                for t in (json.loads(hc_ls.stdout) or {}).get("terminals", []):
-                    labels = t.get("labels") or {}
-                    if os.path.normcase(str(labels.get("inbox.repo") or "")) == norm_repo:
-                        addr = str(t.get("address") or "")
-                        if addr:
-                            subprocess.run([hc_bin, "kill", addr], capture_output=True, check=False)
-                            stopped_any = True
-                            stopped_app_or_hc = True
-            except (json.JSONDecodeError, TypeError, AttributeError):
-                pass
-
-    if app_bin and stopped_app_or_hc:
-        ls_after = subprocess.run([app_bin, "ls"], capture_output=True, text=True, check=False)
-        if ls_after.returncode == 0:
-            try:
-                rem_spaces = (json.loads(ls_after.stdout) or {}).get("spaces")
-            except (json.JSONDecodeError, TypeError, AttributeError):
-                rem_spaces = None
-            if isinstance(rem_spaces, list) and len(rem_spaces) == 0:
-                quit_cmd = "app.quit" if sys.platform == "darwin" else "window.close"
-                _app_do(app_bin, quit_cmd, {})
-                print("[herdr-project] no remaining workspaces open; closed Herdr Desktop App")
+    errors = []
+    try:
+        expected = _hc_addresses(hc_bin, repo) if hc_bin else set()
+        sp_id = _find_app_space(app_bin, repo) if app_bin else ""
+        if sp_id:
+            if not hc_bin:
+                raise RuntimeError("Herdr Core missing, cannot verify terminal shutdown")
+            _app_do(app_bin, "space.close", {"id": sp_id, "confirmed": True})
+        if hc_bin:
+            _stop_hc_terminals(hc_bin, repo, expected)
+        if sp_id:
+            for _ in range(10):
+                if not _find_app_space(app_bin, repo, verify=True):
+                    break
+                time.sleep(0.2)
+            else:
+                raise RuntimeError("Desktop workspace still open")
+        if sp_id or expected:
+            stopped_any = True
+            print(f"[herdr-project] verified Desktop shutdown for {repo.name}")
+            if app_bin:
+                ls_after = subprocess.run([app_bin, "ls"], capture_output=True, text=True, check=False)
+                if ls_after.returncode == 0 and json.loads(ls_after.stdout).get("spaces") == []:
+                    quit_cmd = "app.quit" if sys.platform == "darwin" else "window.close"
+                    _app_do(app_bin, quit_cmd, {})
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as exc:
+        errors.append(str(exc) if isinstance(exc, RuntimeError) else "Desktop shutdown unverified (" + type(exc).__name__ + ")")
 
     herdr_bin = find_binary("herdr")
     if herdr_bin:
@@ -990,6 +1073,10 @@ def stop_project(repo: Path) -> None:
                 print(f"[herdr-project] stopped Herdr TUI session {cand}")
                 stopped_any = True
 
+        if live_tui and find_running_tui_session(repo):
+            errors.append("Herdr TUI session still running")
+    if errors:
+        raise SystemExit(f"Stop incomplete for {repo.name}: " + " / ".join(errors))
     if not stopped_any:
         print(f"[herdr-project] no active Herdr session or space running for {repo.name}")
 

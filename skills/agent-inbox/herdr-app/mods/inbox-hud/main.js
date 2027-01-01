@@ -366,7 +366,12 @@ export default class InboxHud extends View {
         .tooltip(label)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop)
-        .on_click(() => this.toggleDrawer(id))
+        .on_click(() => {
+          if (id !== "graph") return this.toggleDrawer(id);
+          if (!activeSpace) return;
+          openOverlay({ mod: "inbox-graph", kind: "dialog", width: 0.92, height: 0.92,
+            props: { folder: spaceFolderOf(activeSpace, allPanes), machine: activeSpace.machine } });
+        })
         .child(svg(iconPath).size(13).text_color(on ? t.accent : t.muted))
         .when(showText && !compact, (el) => el.child(label))
         .when(badgeCount > 0, (el) =>
@@ -643,6 +648,7 @@ export default class InboxHud extends View {
               true
             )
           )
+          .child(drawerBtn("graph", "Graph", "mods/inbox-hud/graph.svg", 0, true))
           .child(drawerBtn("files", "Files", "mods/workspace-chrome/files.svg", 0, this.width >= 1340))
           .child(drawerBtn("changes", "Changes", "mods/workspace-chrome/git-compare.svg", 0, this.width >= 1340))
           .when(wide, (el) =>

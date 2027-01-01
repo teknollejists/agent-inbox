@@ -123,6 +123,12 @@ New-Item -ItemType Directory -Force -Path $localBin | Out-Null
 $pyShimExe = Find-RealPython
 if ($pyShimExe) {
   $pyTools = @{
+    "agent-inbox-lab" = "inbox_lab.py"
+    "agent-inbox-watchdog" = "inbox_watchdog.py"
+    "agent-inbox-lane" = "inbox_lane.py"
+    "agent-inbox-graph" = "inbox_graph.py"
+    "codex-legacy-goals" = "codex_legacy_goals.py"
+    "agent-inbox-suggest" = "inbox_suggest.py"
     "agent-inbox-init"     = "inbox_init.py"
     "agent-inbox-doctor"   = "inbox_doctor.py"
     "agent-inbox-diagnose" = "inbox_diagnose.py"

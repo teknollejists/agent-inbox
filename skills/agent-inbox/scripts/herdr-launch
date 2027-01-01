@@ -242,17 +242,25 @@ act_on() {
   if [[ "$st" == running* ]]; then
     local action
     action=$(whiptail --title "$entry ($st)" --notags \
-      --menu 'Workspace is live' 12 54 3 \
+      --menu 'Workspace is live' 15 58 5 \
       attach 'Focus / attach workspace' \
+      graph  'Card graph · browser' \
+      graph_tui 'Card graph · terminal' \
       stop   'Stop workspace & dispatcher' \
       back   'Back' 3>&1 1>&2 2>&3) || return 0
     case "$action" in
       attach) launch_workspace "$repo" ;;
+      graph|graph_tui)
+        local graph_mode=--open
+        [[ "$action" == graph_tui ]] && graph_mode=--tui
+        python3 "$script_dir/inbox_graph.py" --repo "$repo" "$graph_mode" ||
+          whiptail --msgbox "Could not open the project graph." 8 54 || true ;;
       stop)
-        if python3 "$launcher" --stop "$repo" >/dev/null 2>&1; then
+        local stop_result
+        if stop_result=$(python3 "$launcher" --stop "$repo" 2>&1); then
           whiptail --msgbox "Stopped $(basename "$repo")" 8 50 || true
         else
-          whiptail --msgbox "Failed to stop $(basename "$repo")" 8 50 || true
+          whiptail --msgbox "${stop_result:-Failed to stop $(basename "$repo")}" 12 72 || true
         fi ;;
       *) return 0 ;;
     esac

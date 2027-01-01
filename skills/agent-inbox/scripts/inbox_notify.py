@@ -160,7 +160,18 @@ def create_event(
     tmp_target = pending / f".{event_id}.tmp"
     tmp_target.write_text("\n".join(lines), encoding="utf-8")
     os.replace(tmp_target, target)
+    refresh_graph(canonical.parent)
     return target
+
+
+def refresh_graph(repo):
+    # A graph failure must never turn a successful event or handback into a retry.
+    try:
+        if (repo / ".git/inbox-run/card-graph.json").is_file():
+            from inbox_graph import refresh
+            refresh(repo)
+    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+        print("Graph refresh deferred:", type(exc).__name__, file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:

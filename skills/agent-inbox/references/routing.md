@@ -1,4 +1,4 @@
-# Local-first routing for Herdr
+# Flexible routing for Herdr
 
 Use this on a new project or at a quiet handoff. No background scheduler,
 global agent hooks, proxy, or separate Markdown knowledge base is required.
@@ -6,7 +6,66 @@ Only prefixes present in `.agent-inbox/router.json` participate. Use one
 primary checkout and one dispatcher. Workers in separate worktrees cannot
 share the local routing ledger.
 
-## Set up one lane
+## Frontier implementation with optional assistance
+
+Run `agent-inbox-init --interview codex` for the [guided setup](setup-interview.md)
+or choose the settings directly. For example, register an active lead and
+an active frontier worker named `ui`. No local coding pane is needed.
+
+```json
+{
+  "overseer": "lead",
+  "implementation": "frontier",
+  "context": "card",
+  "require_frontier_allowance": true,
+  "lanes": {"UI": {"frontier": "ui", "roots": ["src/ui", "tests/ui"]}}
+}
+```
+
+`implementation` and `context` can be overridden per lane. Explicit owners
+remain pinned. A lane without a local worker requires explicit frontier
+implementation. Local-only restrictions still win. Use `auto` for the
+existing hybrid policy with both worker IDs. Use `card` for plain packets,
+`graph` for Graphify alone, or `local` for a synchronous local model brief
+with optional graph input. Missing graph data falls back to the card.
+Lanes with local workers default to local preparation. Other lanes default
+to the card. Set `graphify: false` to disable graph lookup. An unavailable
+helper falls back without changing who implements.
+
+### Optional limit for routed frontier work
+
+Set the top-level boolean `require_frontier_allowance` to true to require
+a checkout-wide allowance for frontier assignments and revisions through
+the configured router. The initial allowance is zero. A human can replace
+the remaining count with `agent-inbox-route --frontier-allowance 3` or pause
+new paid dispatches with `agent-inbox-route --frontier-allowance 0`. Inspect
+`$(git rev-parse --absolute-git-dir)/inbox-run/frontier-allowance` for the
+remaining count. It persists across restarts and mode changes. Never reset
+automatically. A reservation is made under the board lock before delivery.
+A failed delivery can consume one slot. Previews and local workers cost none.
+
+This is a dispatch counter. It cannot cap tokens or stop running workers,
+overseers, unconfigured prefixes or direct invocations. For unattended use,
+configure all participating prefixes and enforce any monetary limit through
+the provider. Existing duplicate, stalled gate and revision checks still apply.
+
+### Optional decision model
+
+An operator may export `AGENT_INBOX_DECISION_PORT` in the dispatching process
+to query a local System One endpoint at `127.0.0.1:<port>/v1/systemone`.
+Set `AGENT_INBOX_DECISION_MODEL` if the model ID differs from `kev-latest`.
+No model is installed by the router. Use a dedicated endpoint for this
+protocol. A normal chat completion endpoint cannot substitute for it.
+
+On `--prepare` or dispatch the classifier sees up to 4,000 characters after
+the card's Scope heading, excluding report history. No prompt or source is
+added to the ledger by the classifier. Compare `shadow`, `shadow_model` and
+`shadow_probability` with actual outcomes in Git-local usage.jsonl. The
+recommendation cannot override policy, grant spending or approve a gate.
+Timeout or malformed reply leaves the route unchanged. Unset the port to
+disable. Leave this feature off for a strictly model-free packet.
+
+## Set up a hybrid lane
 
 1. Install the skill in Herdr or launcher mode. Use the regular project helpers
    from `templates/scripts/`, a real `verify-<gate>.sh` and a prefix entry in
@@ -110,7 +169,7 @@ commits the bound owner with the card. Review remains independent.
   recognizable routine work such as documentation or unit tests go local.
   Ambiguous cases go to the configured frontier lane. Review the preview for
   expensive projects. These are heuristics, not a correctness guarantee.
-- Qwen prepares a brief for **both** destinations. The graph, sampled source
+- With local preparation, the helper prepares a brief for **both** destinations. The graph, sampled source
   and model suggestions are hints. Read the actual card and acceptance
   requirements via `agent-inbox-run start`. Expand incomplete context. If Qwen
   is unavailable, use the graph excerpt or original packet. A busy or

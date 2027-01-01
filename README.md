@@ -10,7 +10,7 @@
   <a href="docs/architecture.html"><strong>Interactive Animated Architecture Diagram</strong></a> ·
   <a href="#token-economy-and-local-first-ai">Token Economy &amp; Local AI</a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="#the-five-skills">The 5 Skills</a> ·
+  <a href="#the-six-skills">The 6 Skills</a> ·
   <a href="#hard-rules">Hard Rules</a> ·
   <a href="RECOMMENDED-SKILLS.md">Recommended External Skills</a>
 </p>
@@ -42,6 +42,95 @@ Runs directly inside Ghostty, Kitty, WezTerm, Windows Terminal, or over SSH with
 </p>
 
 ---
+
+## Card graph
+
+In Herdr Desktop, click **Graph** beside **Board** to open a project dialog.
+The **Map** tab centers a card and fans out its connections. Click any branch
+to recenter, use **Back** to retrace your path, or hide completed work.
+Arrows beside the page count reveal additional direct links. The second ring
+shows a preview when space allows. Pick a card in **Open** or **All** and
+switch to **Map** to explore it. Choose **Open interactive map** for the full
+browser canvas.
+
+- **Network** groups connected work using a force-directed layout. Drag a node
+  to pin it, drag the background to pan and scroll to zoom. **Show done** adds
+  archived cards. Large overviews hide archive-to-archive lines until you select
+  a card or zoom in. **Reset layout** clears manual positions for this view.
+- **Dependencies** follows prerequisites and dependents of the selected card.
+  Select another node and press **Trace selected** to change the starting point.
+  **All links** expands to the board's dependency links. Arrows point toward
+  dependent work. Unranked cycles and their dependents remain visible.
+- **Critical Path** shows the estimated longest path in gold with adjacent
+  dependencies in blue. Without enough timing data, the highlighted path uses
+  card count. Conditional references still need review on the source cards.
+
+In a new Herdr TUI session on Linux or macOS, press your prefix
+(default **Ctrl+B**), then **Alt+G**. The graph fills the terminal above your
+panes. Press **q** or **Esc** to return. The launcher preserves an existing
+binding. For a custom session or a standalone terminal, use `--tui`.
+
+Run from an initialized checkout after installing the skill.
+
+```sh
+agent-inbox-graph --open                  # Build and open a local snapshot
+agent-inbox-graph DB-007s --open --watch  # Follow a card as work progresses
+agent-inbox-graph --json                  # Export nodes and edges to stdout
+agent-inbox-graph --view summary          # Compact overseer report
+agent-inbox-graph --view critical         # Longest open chain by card count
+agent-inbox-graph --view blockers         # Count distinct downstream cards
+agent-inbox-graph --view parallel         # Advisory group with explicit file scope
+agent-inbox-graph --view timeline         # Local worker ledger, when available
+agent-inbox-graph --validate              # Nonzero on missing, duplicate or cyclic IDs
+agent-inbox-graph --include web=../web --open
+agent-inbox-graph --publish               # Opt in to a local JSON snapshot
+```
+
+Select a card to trace up to three hops. Filter the list by owner or status,
+switch between dependencies, hierarchy and related work, or use **Open card**
+to read the original Markdown. **Issues** lists unresolved IDs, duplicate IDs
+and open cards in dependency cycles. **All** includes unresolved references.
+
+Use explicit fields above the first level-two heading in a task card. For example,
+
+```markdown
+- Parent: API-001
+- Depends: API-002, API-003
+- Blocked by: QA-004
+- Related: UI-012
+```
+
+Use `Soft-Depends` for parallel starts, `Conflicts-With` for mutually exclusive
+work and `Supersedes` for replacements. A reference like `web::UI-012` requires
+an explicit `--include web=../web`. Cross-project links are advisory. Only
+the selected checkout supplies assignment authority. The graph never starts work.
+
+The chain counts open cards and excludes cycles and their dependents. The
+analysis flags conditional references. Timing estimates require an unambiguous
+board and three historical start-to-handback samples on completed cards for
+each project's matching worker and complexity. Estimates use medians and omit
+queue and review time. Provider token counts come from explicit usage records.
+Parallel suggestions compare declared file paths, conflicts and named owners.
+They cannot prove independence or override local gates.
+
+Publishing opts a checkout into `.git/inbox-run/card-graph.json`. Updated
+notify and worker tools refresh it on events and lifecycle records. Updated
+dispatchers reconcile external changes every 15 seconds. Remove the snapshot
+to opt out. Views read the current board independently. Desktop polls every
+15 seconds while open and the terminal checks every five seconds.
+
+Arrows run from prerequisite to dependent and from parent to child. The reverse
+fields `Blocks` and `Children` work too. Related links go both ways. The graph
+reads `tasks/` and `done/` in the primary checkout. For duplicate IDs it uses the
+first active file if available and links the alternatives. Free-text conditions
+remain in source notes. Only an explicit blocked status counts toward **Blocked**.
+Check scheduling conditions on the source card before assigning work.
+
+The offline view uses no model calls and sends no events. It writes
+`.git/inbox-run/card-graph.html` by default. Use `--output PATH.html` for
+another destination. Watch mode checks for changes every five seconds and
+refreshes the visible page every 30 seconds while idle. Stop with Ctrl+C.
+Snapshots and JSON contain local paths and card content. Keep them private.
 
 ## Architecture
 
@@ -202,7 +291,25 @@ See [economy.md](skills/agent-inbox/references/economy.md) for one-worker pilots
 ./skills/agent-inbox/install.sh --mode launcher
 ```
 
-### 2. Run the interactive setup wizard inside any repo
+### 2. Choose guided setup or the existing wizard
+
+Run one command from the target checkout. The guided option opens your
+chosen interactive CLI with the [setup interview](skills/agent-inbox/references/setup-interview.md).
+It can use frontier coding with no local GPU, optional local briefs, or hybrid coding.
+Use `agent-inbox-init --interview print` inside an existing conversation or
+install the [setup skill](skills/agent-inbox-setup/) alongside Agent Inbox.
+
+```bash
+agent-inbox-init --interview codex
+# Bash shortcut: agent-inbox-setup codex
+# Alternatives: --interview claude, --interview gemini, --interview cursor
+```
+
+The guided interview offers a separate [Herdr watchdog pane](skills/agent-inbox/references/watchdog.md)
+with a configurable interval, explicit targets and escalation permissions.
+It is off by default.
+
+For the ordinary wizard, run the following command.
 
 ```bash
 agent-inbox-init
@@ -231,10 +338,11 @@ Checks config, `AGENTS.md` lane table columns, `herdr.routes` matching lane IDs,
 
 ---
 
-## The five skills
+## The six skills
 
 | Skill | Purpose |
 | --- | --- |
+| **[`skills/agent-inbox-setup`](skills/agent-inbox-setup/)** | Guided interview for subscriptions, local capacity, gates and unattended dispatch limits. |
 | **[`skills/agent-inbox`](skills/agent-inbox/)** | Unified task board, mailbox, policy templates, `herdr` event dispatcher, economy runner (`agent-inbox-run`), local-first router (`agent-inbox-route`), loopback diagnostics (`agent-inbox-diagnose`), `init`/`doctor`, and desktop Launcher TUI. |
 | **[`skills/docsmith`](skills/docsmith/)** | Evidence-backed manuals, technical guides, and operational docs with schema checks plus `scripts/prose_audit.py`. |
 | **[`skills/chatgpt-share-export`](skills/chatgpt-share-export/)** | Exports ChatGPT shared conversations (`chatgpt.com/share/...`) to local Markdown via Playwright. |

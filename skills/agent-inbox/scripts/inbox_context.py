@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from inbox_local import diagnose, excerpt, local_endpoint
 
@@ -33,10 +34,18 @@ def graph_neighbors(state, files, roots):
     work = state / "graph"
     work.mkdir(exist_ok=True)
     guard = work / "building"
-    try:
-        guard.mkdir()
-    except FileExistsError:
-        return "", "busy"
+    # Concurrent lanes often hit the same warm index within milliseconds.
+    # Wait briefly for the mirror, but never steal a long-running build.
+    deadline = time.monotonic() + 1.0
+    while True:
+        try:
+            guard.mkdir()
+            break
+        except FileExistsError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "", "busy"
+            time.sleep(min(0.025, remaining))
     try:
         mirror = work / "source"
         mirror.mkdir(exist_ok=True)
@@ -90,13 +99,17 @@ def graph_neighbors(state, files, roots):
         guard.rmdir()
 
 
-def prepare(state, body, files, roots, use_graph):
+def prepare(state, body, files, roots, use_graph, mode="local"):
+    if mode == "card":
+        return "", {"graph": "off", "source": "card"}
     graph, status = "", "off"
     if use_graph:
         try:
             graph, status = graph_neighbors(state, files, roots)
         except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
             status = "failed"
+    if mode == "graph":
+        return graph[:900], {"graph": status, "source": "graph" if graph else "card"}
     pieces = [body, graph]
     per_file = 10000 // max(1, min(len(files), 6))
     for name in files[:6]:

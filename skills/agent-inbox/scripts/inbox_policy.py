@@ -53,9 +53,10 @@ def policy(card):
     if lane is None:
         return None
     overseer = config["overseer"]
-    local = lane["local"]
+    local = lane.get("local")
     frontier = lane.get("frontier") or None
-    people = [overseer, local, frontier] if frontier is not None else [overseer, local]
+    check(local is not None or frontier, "Lane needs a worker")
+    people = [overseer] + [w for w in (local, frontier) if w is not None]
     check(
         all(isinstance(x, str) and re.fullmatch("[a-z0-9][a-z0-9_.-]*", x) for x in people)
         and len(set(people)) == len(people),
@@ -73,12 +74,24 @@ def policy(card):
         duplicate_detection=True,
         stuck_detection=True,
         graphify=True,
+        context="local" if local is not None else "card",
+        implementation="auto",
         local_only=False,
     )
     defaults.update({k: config[k] for k in defaults if k in config})
     defaults.update(lane)
     is_local_only = bool(defaults.get("local_only") or frontier is None or _config_local_only())
-    return dict(defaults, overseer=overseer, frontier=frontier, local_only=is_local_only, graph_roots=sorted(graph_roots))
+    check(defaults["context"] in ("card", "graph", "local"), "Invalid context mode")
+    check(defaults["implementation"] in ("auto", "frontier"), "Invalid implementation mode")
+    if local is None:
+        check(defaults["implementation"] == "frontier", "Explicit implementation=frontier required without local worker")
+        check(not is_local_only, "No local worker available in local-only mode")
+    if defaults["implementation"] == "frontier":
+        check(bool(frontier), "Missing frontier worker")
+    guarded = config.get("require_frontier_allowance", False)
+    check(type(guarded) is bool, "require_frontier_allowance must be a boolean")
+    return dict(defaults, overseer=overseer, local=local, frontier=frontier, local_only=is_local_only,
+                require_frontier_allowance=guarded, graph_roots=sorted(graph_roots))
 
 
 def safe_name(name):
@@ -122,6 +135,8 @@ def choose(text, lane, files):
     high = bool(HIGH.search(spec.replace("_", " ")) or len(files) > 3 or size in ("medium", "large", "hard", "high"))
     if lane.get("local_only"):
         return lane["local"], ("local-only mode (high-attention card)" if high else "local-only mode")
+    if lane.get("implementation") == "frontier":
+        return frontier, "frontier implementation"
     if high:
         return frontier, "risk, complexity or file count"
     if size in ("small", "low", "trivial") or (not size and LOW.search(spec)):

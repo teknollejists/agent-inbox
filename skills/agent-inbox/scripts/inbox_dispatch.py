@@ -30,6 +30,109 @@ CTX_FRACTION_RE = re.compile(r"(\d+(?:\.\d+)?)[kK]\s*/\s*(\d+(?:\.\d+)?)[kK]")
 CTX_PCT_RE = re.compile(r"(\d{1,3})%")
 
 
+def managed_policy(inbox):
+    profile = inbox.parent / ".git/inbox-run/herdr-profile.json"
+    if not profile.is_file():
+        return {}
+    return json.loads(profile.read_text(encoding="utf8")).get("worktree_assist", {})
+
+
+def reconcile_graph(dispatcher):
+    state = dispatcher.inbox.parent / ".git/inbox-run/card-graph.json"
+    if not state.is_file() or time.monotonic() < getattr(dispatcher, "_graph_due", 0):
+        return
+    dispatcher._graph_due = time.monotonic() + 15
+    try:
+        from inbox_graph import refresh
+        refresh(dispatcher.inbox.parent)
+    except (ImportError, OSError, ValueError, TypeError, KeyError) as exc:
+        print("Graph sync deferred:", type(exc).__name__, file=sys.stderr)
+
+
+def refresh_suggestions(dispatcher):
+    """Refresh cached pre-assignment advice without blocking message delivery."""
+    now = time.monotonic()
+    if now < getattr(dispatcher, "_next_scan", 0):
+        return
+    dispatcher._next_scan = now + 120
+    try:
+        if not managed_policy(dispatcher.inbox):
+            return
+        proc = getattr(dispatcher, "_scan", None)
+        if proc is None or proc.poll() is not None:
+            dispatcher._scan = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve().with_name("inbox_suggest.py")), "--scan"],
+                cwd=dispatcher.inbox.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except (OSError, ValueError, AttributeError) as exc:
+        print("Advice scan skipped", type(exc).__name__, file=sys.stderr, flush=True)
+
+
+def worktree_hint(ev, agent, kind, card):
+    """Return a packet reference only. Never inject generated text into terminal input."""
+    inbox = ev.parents[2]
+    policy = managed_policy(inbox)
+    if not policy:
+        return ""
+    hint = ""
+    if agent == policy["lead"]:
+        hint = " Before assigning, check agent-inbox-suggest CARD in the primary checkout. Suggestions never change ownership or holds."
+    if kind not in ("card-assigned", "changes-requested") or not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+[a-z]?", card):
+        return hint
+    try:
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().with_name("inbox_suggest.py")),
+             card, "--prepare", "--event", ev.name],
+            cwd=inbox.parent, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=225, check=True)
+        brief = Path(json.loads(result.stdout)["brief"])
+        if brief.parent == inbox.parent / ".git/inbox-run/briefs" and brief.is_file():
+            hint += f" After verifying the exact event, owner and holds, consult advisory brief {brief}."
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        print(f"Brief unavailable for {card}: {type(exc).__name__}", file=sys.stderr, flush=True)
+    return hint + (" Follow canonical worktree and gate rules. Reuse existing patterns, minimize changes, "
+                   "avoid duplicate reads and report concisely. Keep full evidence. For failed gates use "
+                   "agent-inbox-diagnose --log PATH locally. Use RTK only for viewing verbose logs.")
+
+
+def delivery_current(ev, fields, agent):
+    box = ev.parents[2]
+    recipient = fields["To"]
+    if parse_event(ev) != fields or load_routes(box).get(recipient, recipient) != agent:
+        return False
+    return not ({recipient, agent} & load_suspended(box))
+
+
+def record_advice(inbox, kind, card, agent):
+    """Optional local observation after delivery. Never change the assignment."""
+    if kind != "card-assigned" or not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+[a-z]?", card):
+        return
+    state = inbox.parent / ".git/inbox-run"
+    try:
+        profile = state / "herdr-profile.json"
+        if not profile.is_file():
+            return
+        data = json.loads(profile.read_text(encoding="utf8"))
+        if data.get("worktree_assist"):
+            return
+        port = data.get("decision_port")
+        if type(port) is not int:
+            return
+        paths = [p for p in (inbox / "tasks").glob(card+"*.md")
+                 if not p.is_symlink() and (p.stem == card or p.stem.startswith(card+"-"))]
+        if len(paths) != 1:
+            return
+        text = paths[0].read_text(encoding="utf8")
+        scope = re.search(r"(?ims)^## (?:Scope|Work(?: and boundaries| & Guardrails)?|Objective)[ \t]*\n(.*?)(?=^## |\Z)", text)
+        if not scope:
+            return
+        from inbox_local import shadow_decision
+        advice = shadow_decision("# Card\n## Scope\n" + scope[1], port=port)
+        with (state / "decisions.jsonl").open("a", encoding="utf8") as log:
+            log.write(json.dumps(dict(time=time.time(), card=card, lane=agent, **advice)) + "\n")
+    except (OSError, ValueError, AttributeError, ImportError):
+        return
+
+
 def delivery_prompt(ev: Path, event_id: str, recipient: str, kind: str, card: str) -> str:
     prompt = f"Agent Inbox event {event_id} for {recipient}. Read {ev}"
     if kind not in ("card-assigned", "changes-requested") or not re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", card):
@@ -118,7 +221,8 @@ def load_suspended(inbox: Path) -> set[str]:
 
 def load_routes(inbox: Path) -> dict[str, str]:
     routes_file = inbox / "herdr.routes"
-    routes: dict[str, str] = {}
+    profile = inbox.parent / ".git/inbox-run/herdr-profile.json"
+    routes = json.loads(profile.read_text()).get("routes", {}) if profile.is_file() else {}
     if not routes_file.is_file():
         return routes
     for raw in routes_file.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -128,6 +232,15 @@ def load_routes(inbox: Path) -> dict[str, str]:
         k, v = line.split("=", 1)
         routes[k.strip()] = v.strip()
     return routes
+
+
+def previous_receipt(inbox, state_dir, event_id):
+    """Respect legacy full-hash markers and local migration holds without inventing receipts."""
+    old = state_dir.parent / hashlib.sha256(str(inbox).encode("utf-8")).hexdigest()
+    if (old / event_id).exists():
+        return True
+    hold = inbox.parent / ".git/inbox-run/legacy-held-events"
+    return hold.is_file() and event_id in hold.read_text().splitlines()
 
 
 def default_state_dir() -> Path:
@@ -309,12 +422,14 @@ class Dispatcher:
             kind = fields.get("Kind", "")
             card = fields.get("Card", "")
             if not event_id or not recipient:
+                if previous_receipt(self.inbox, self.state_dir, ev.stem):
+                    continue
                 print(f"[herdr-inbox-dispatch] ignoring malformed event: {ev.name}", file=sys.stderr, flush=True)
                 continue
             if not SAFE_TOKEN_RE.match(event_id) or not SAFE_TOKEN_RE.match(recipient):
                 continue
             marker = self.state_dir / event_id
-            if marker.exists():
+            if marker.exists() or previous_receipt(self.inbox, self.state_dir, event_id):
                 continue
 
             agent = routes.get(recipient, recipient)
@@ -338,6 +453,10 @@ class Dispatcher:
                 print(f"[herdr-inbox-dispatch] {agent} has no pane_id; {event_id} remains pending", file=sys.stderr, flush=True)
                 continue
 
+            hint = worktree_hint(ev, agent, kind, card)
+            if hint and (not delivery_current(ev, fields, agent)
+                         or self._resolve_target(agent)[:2] != (True, pane_id)):
+                continue
             if not self._prepare_context(agent, pane_id, kind, card):
                 print(f"[herdr-inbox-dispatch] {agent} did not settle after /compact; {event_id} remains pending", file=sys.stderr, flush=True)
                 continue
@@ -356,7 +475,9 @@ class Dispatcher:
                 )
                 continue
 
-            prompt = delivery_prompt(ev, event_id, recipient, kind, card)
+            if hint and not delivery_current(ev, fields, agent):
+                continue
+            prompt = delivery_prompt(ev, event_id, recipient, kind, card) + hint
             if used_label_fallback:
                 send_res = self._herdr("pane", "send-text", pane_id, prompt)
             else:
@@ -377,6 +498,7 @@ class Dispatcher:
                 self._herdr("pane", "send-keys", pane_id, "enter")
 
             marker.touch()
+            record_advice(self.inbox, kind, card, agent)
             self.cooldown_until[agent] = time.monotonic() + self.cooldown_seconds
             print(f"[herdr-inbox-dispatch] delivered {event_id} to {agent}", flush=True)
             delivered += 1
@@ -385,6 +507,8 @@ class Dispatcher:
     def run_forever(self) -> None:
         while True:
             self.deliver_once()
+            refresh_suggestions(self)
+            reconcile_graph(self)
             time.sleep(self.poll_seconds)
 
 
@@ -421,24 +545,32 @@ class HcDispatcher:
         return subprocess.run([self.hc_bin, *args], capture_output=True, text=True, check=False)
 
     def _find_terminal(self, agent: str) -> dict | None:
-        res = self._hc("ls", "--json")
+        res = self._hc("ls", "--json", "--label", "inbox.repo=" + self.norm_repo,
+                       "--label", "inbox.lane=" + agent)
         if res.returncode != 0:
             return None
         try:
-            terms = (json.loads(res.stdout) or {}).get("terminals", [])
-        except (json.JSONDecodeError, TypeError, AttributeError):
+            matches = []
+            for row in json.loads(res.stdout)["terminals"]:
+                address = row["address"]
+                if not re.fullmatch(r"[\w][\w:.-]*", address):
+                    return None
+                if "labels" not in row or "status" not in row:
+                    detail = self._hc("get", address, "--json")
+                    if detail.returncode != 0:
+                        return None
+                    row = json.loads(detail.stdout)
+                    if row.get("address") != address:
+                        return None
+                labels = row.get("labels") or {}
+                if (labels.get("inbox.repo") == self.norm_repo and labels.get("inbox.lane") == agent
+                        and row.get("state", "live") == "live"):
+                    if isinstance(row.get("status"), dict):
+                        row["status"] = row["status"].get("state")
+                    matches.append(row)
+            return matches[0] if len(matches) == 1 else None
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None
-        for t in terms:
-            labels = t.get("labels") or {}
-            t_repo = os.path.normcase(str(labels.get("inbox.repo") or t.get("cwd") or ""))
-            if not t_repo:
-                continue
-            same_repo = t_repo == self.norm_repo or t_repo.startswith(self.norm_repo + os.sep)
-            if not same_repo:
-                continue
-            if labels.get("inbox.lane") == agent or t.get("name") == agent:
-                return t
-        return None
 
     def _wait_for_idle(self, agent: str, max_wait: float = 90.0) -> bool:
         deadline = time.monotonic() + max_wait
@@ -490,12 +622,14 @@ class HcDispatcher:
             kind = fields.get("Kind", "")
             card = fields.get("Card", "")
             if not event_id or not recipient:
+                if previous_receipt(self.inbox, self.state_dir, ev.stem):
+                    continue
                 print(f"[hc-inbox-dispatch] ignoring malformed event: {ev.name}", file=sys.stderr, flush=True)
                 continue
             if not SAFE_TOKEN_RE.match(event_id) or not SAFE_TOKEN_RE.match(recipient):
                 continue
             marker = self.state_dir / event_id
-            if marker.exists():
+            if marker.exists() or previous_receipt(self.inbox, self.state_dir, event_id):
                 continue
 
             agent = routes.get(recipient, recipient)
@@ -518,6 +652,12 @@ class HcDispatcher:
             if not addr:
                 continue
 
+            hint = worktree_hint(ev, agent, kind, card)
+            if hint:
+                latest = self._find_terminal(agent)
+                if (not latest or latest.get("address") != addr or latest.get("status") not in ("idle", "done")
+                        or not delivery_current(ev, fields, agent)):
+                    continue
             if not self._prepare_context(agent, addr, kind, card):
                 continue
 
@@ -534,12 +674,15 @@ class HcDispatcher:
                 )
                 continue
 
-            prompt = delivery_prompt(ev, event_id, recipient, kind, card)
+            if hint and not delivery_current(ev, fields, agent):
+                continue
+            prompt = delivery_prompt(ev, event_id, recipient, kind, card) + hint
             send_res = self._hc("send", addr, prompt)
             if send_res.returncode != 0:
                 continue
 
             marker.touch()
+            record_advice(self.inbox, kind, card, agent)
             self.cooldown_until[agent] = time.monotonic() + self.cooldown_seconds
             print(f"[hc-inbox-dispatch] delivered {event_id} to {agent} ({addr})", flush=True)
             delivered += 1
@@ -548,6 +691,8 @@ class HcDispatcher:
     def run_forever(self) -> None:
         while True:
             self.deliver_once()
+            refresh_suggestions(self)
+            reconcile_graph(self)
             time.sleep(self.poll_seconds)
 
 
@@ -575,6 +720,10 @@ def main(argv: list[str] | None = None) -> int:
 
     exempt_raw = os.environ.get("HERDR_INBOX_RESET_EXEMPT", "overseer,root,lead")
     exempt = {x.strip() for x in re.split(r"[\s,]+", exempt_raw) if x.strip()}
+
+    profile = Path(args.inbox).resolve().parent / ".git/inbox-run/herdr-profile.json"
+    if profile.is_file():
+        exempt.update(json.loads(profile.read_text(encoding="utf8")).get("reset_exempt", []))
 
     if backend == "hc":
         hc_bin = find_binary("hc") or find_binary("herdr-core")

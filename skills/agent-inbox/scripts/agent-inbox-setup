@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Keep the interview and the commands it starts on the same installed version.
+set -euo pipefail
+here=$(python3 -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "${BASH_SOURCE[0]}")
+if [[ $# -lt 1 || $# -gt 2 || "$1" = --help ]]; then
+    echo "Usage: agent-inbox-setup codex|claude|gemini|cursor|print [repo]"
+    exit 0
+fi
+export PATH="$here:$PATH"
+exec python3 "$here/inbox_init.py" --interview "$1" "${2:-.}"

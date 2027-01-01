@@ -8,9 +8,9 @@ from pathlib import Path
 import re
 import subprocess
 
-from herdr_project import local_omp_cmd, parse_active_lanes
+from herdr_project import local_omp_cmd, worker_lanes
 from inbox_context import digest, fingerprint, prepare
-from inbox_local import local_endpoint
+from inbox_local import local_endpoint, shadow_decision
 from inbox_notify import create_event, find_primary_worktree, is_suspended, load_routes
 from inbox_policy import POLICY, choose, history, policy, scope, value
 from inbox_run import BOX, ID, field, git, lock, lookup, packet, ready_card, record, require
@@ -49,13 +49,15 @@ def plan(card, state, recipient=None, kind=None):
     files = scope(text, lane)
     worker, reason = choose(text, lane, files)
     require(recipient in (None, "auto", worker), f"Expected recipient {worker}")
-    active = dict(parse_active_lanes(BOX / "AGENTS.md"))
+    active = dict(worker_lanes(BOX.parent))
     aliases = load_routes(BOX)
     target = aliases.get(worker, worker)
     require(target == worker, "Router requires canonical worker IDs, not aliases")
     require(target in active and not is_suspended(BOX, worker), f"{worker} inactive or suspended")
-    expected_local = local_omp_cmd(local_endpoint(BOX)[0])
-    require((worker == lane["local"]) == (active[target] == expected_local), "Worker backend mismatch")
+    if worker == lane["local"]:
+        require(active[target] == local_omp_cmd(local_endpoint(BOX)[0]), "Worker backend mismatch")
+    else:
+        require(not active[target].startswith("omp "), "Worker backend mismatch")
     require(worker != lane.get("frontier") or active[target] != "omp", "Use a distinct frontier backend")
     bound = re.sub(r"(?im)^((?:- +|\*\*)?Owner:(?:\*\*)?[ \t]*)auto[ \t]*$",
                    lambda m: m[1]+worker, text, count=1)
@@ -77,6 +79,18 @@ def plan(card, state, recipient=None, kind=None):
                 sources=fingerprint(files))
 
 
+def allowance(state, remaining=None):
+    path = state / "frontier-allowance"
+    if remaining is None:
+        value = path.read_text().strip() if path.exists() else "0"
+        require(value.isascii() and value.isdecimal(), "Invalid frontier allowance")
+        return int(value)
+    require(remaining >= 0, "Allowance cannot be negative")
+    with path.with_suffix(".tmp").open("x") as out:
+        out.write(str(remaining) + "\n")
+    os.replace(out.name, path)
+
+
 def route(card, state, send=False, preview=False, recipient=None, kind=None, message=""):
     info = plan(card, state, recipient, kind)
     worker, lane = info["worker"], info["lane"]
@@ -85,18 +99,30 @@ def route(card, state, send=False, preview=False, recipient=None, kind=None, mes
         return
     if send:
         require(os.getenv("HERDR_AGENT_INBOX_EVENTS") == "1", "Enable HERDR_AGENT_INBOX_EVENTS=1 first")
+    guarded = send and worker == lane["frontier"] and lane["require_frontier_allowance"]
+    if guarded:
+        require(allowance(state) > 0, "Frontier dispatch paused: no remaining allowance")
     brief, metrics = prepare(state, info["body"] + "\n" + message[:1000], info["files"],
-                             lane["graph_roots"], lane["graphify"])
+                             lane["graph_roots"], lane["graphify"], lane["context"])
+    metrics.update(shadow_decision(info["text"]))
     if not send:
+        if "shadow" in metrics:
+            print("Advisory decision:", metrics["shadow"], metrics.get("shadow_probability", ""))
         print(f"{metrics['source']} [{metrics['graph']}] {brief}")
         return
     with lock(state):
         require(plan(card, state, recipient, kind) == info, "Assignment changed during preparation. Retry.")
+        if guarded:
+            # Reserve before publishing. A crash or failed delivery may consume a slot.
+            remaining = allowance(state)
+            require(remaining > 0, "Frontier dispatch paused: no remaining allowance")
+            allowance(state, remaining - 1)
+            metrics["remaining_frontier_dispatches"] = remaining - 1
         path = info["path"]
         if info["bound"] != info["text"]:
             path.write_text(info["bound"], encoding="utf8")
         try:
-            context = f"Local context ({metrics['source']}, advisory only): {brief}"
+            context = f"Local context ({metrics['source']}, advisory only): {brief}" if brief else ""
             event = create_event(BOX, worker, info["event"], "\n".join(filter(None, [message, context])), card)
         except (OSError, SystemExit):
             if path.read_text(encoding="utf8") == info["bound"]:
@@ -121,14 +147,18 @@ def set_routing_mode(mode: str) -> None:
     lanes = config.get("lanes")
     require(isinstance(lanes, dict) and lanes, "No lanes configured in router.json")
     if mode == "local":
+        require(all(entry.get("local") for entry in lanes.values()), "Cannot enable local mode without local workers")
         config["local_only"] = True
     else:
         missing = [prefix for prefix, entry in lanes.items() if not isinstance(entry, dict) or not entry.get("frontier")]
         require(not missing, f"Cannot enable hybrid mode; missing 'frontier' worker on lane(s): {', '.join(missing)}")
+        require(all(entry.get("local") for entry in lanes.values()), "Hybrid mode requires local workers")
+        config.pop("implementation", None)
         config.pop("local_only", None)
         for entry in lanes.values():
             if isinstance(entry, dict):
                 entry.pop("local_only", None)
+                entry.pop("implementation", None)
     tmp = POLICY.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(config, indent=2) + "\n", encoding="utf8")
     os.replace(tmp, POLICY)
@@ -145,11 +175,22 @@ def main(argv=None):
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("card", nargs="?")
     target.add_argument("--ready", action="store_true", help="One pass over configured ready cards")
+    target.add_argument("--frontier-allowance", type=int, metavar="N",
+                        help="Replace remaining guarded frontier dispatches in this checkout (0 pauses)")
     target.add_argument("--set-mode", choices=("local", "hybrid"), help="Switch router.json between all-local and hybrid local/frontier routing")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--send", action="store_true", help="Prepare with Qwen, bind owner and notify")
-    mode.add_argument("--prepare", action="store_true", help="Preview Qwen brief without dispatch")
+    mode.add_argument("--send", action="store_true", help="Prepare configured context, bind owner and notify")
+    mode.add_argument("--prepare", action="store_true", help="Preview configured context without dispatch")
     args = parser.parse_args(argv)
+    if args.frontier_allowance is not None:
+        require(not (args.send or args.prepare), "Cannot dispatch while setting allowance")
+        require(json.loads(POLICY.read_text()).get("require_frontier_allowance") is True,
+                "Enable require_frontier_allowance in router.json first")
+        state = state_dir()
+        with lock(state):
+            allowance(state, args.frontier_allowance)
+        print(f"Remaining guarded frontier dispatches: {args.frontier_allowance}")
+        return
     if args.set_mode:
         require(not (args.send or args.prepare), "--set-mode cannot be combined with --send or --prepare")
         return set_routing_mode(args.set_mode)

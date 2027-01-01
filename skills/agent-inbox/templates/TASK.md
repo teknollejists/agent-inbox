@@ -4,6 +4,13 @@
 - Status: todo
 - Owner: <agent/lane or auto>
 - Depends: <ID(s) or none>
+<!-- Optional graph links. Use plain card IDs. Soft dependencies allow a parallel start.
+- Soft-Depends: <IDs>
+- Parent: <ID>
+- Related: <IDs>
+- Conflicts-With: <IDs>
+- Supersedes: <ID>
+-->
 <!-- Optional for .agent-inbox/router.json lanes:
 - Complexity: small|medium|large
 - Files: <comma-separated repo-relative file paths>

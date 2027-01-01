@@ -58,9 +58,9 @@ def strip_thinking(text: str) -> str:
     return cleaned.strip()
 
 
-def request(method, path, body=None, *, port: int | None = None):
+def request(method, path, body=None, *, port: int | None = None, timeout=90):
     target_port = port if port is not None else local_endpoint()[1]
-    conn = http.client.HTTPConnection("127.0.0.1", target_port, timeout=90)
+    conn = http.client.HTTPConnection("127.0.0.1", target_port, timeout=timeout)
     try:
         conn.request(method, "/v1/" + path, body=json.dumps(body) if body else None,
                      headers={"Content-Type": "application/json"})
@@ -126,3 +126,37 @@ def triage(log):
     with Path(log).open("rb") as src:
         data, _ = excerpt(src)
     return diagnose(data)
+
+def shadow_decision(card_text, port=None):
+    """Optional loopback System One classification. Never bind or change a worker."""
+    setting = port if port is not None else os.getenv("AGENT_INBOX_DECISION_PORT")
+    if not setting:
+        return {}
+    model = os.getenv("AGENT_INBOX_DECISION_MODEL", "kev-latest")
+    try:
+        port = int(setting)
+        if not 1 <= port <= 65535 or not MODEL_RE.fullmatch(model):
+            raise ValueError("Invalid decision endpoint")
+        # Exclude assignment labels, prior reports and chat history.
+        scope = card_text.split("\n## Report", 1)[0].partition("\n## Scope")[2].strip()
+        if not scope:
+            return {"shadow": "no-scope"}
+        question = {
+            "type": "choice",
+            "instructions": "Choose the coding worker. Classify by actual scope, not topic words.",
+            "criteria": {
+                "local": "Bounded routine change with a concrete test and no sensitive behavior or cross-module design.",
+                "frontier": "Ambiguous or risky work, architecture, schema, access control, or changes across components.",
+            },
+        }
+        reply = request("POST", "systemone", {
+            "state": scope[:4000], "model": model, "questions": {"route": question}
+        }, port=port, timeout=10)
+        answer = reply["answers"]["route"]
+        choice = answer["choice"]
+        score = answer["probabilities"][choice]
+        if choice not in question["criteria"] or type(score) not in (float, int) or not 0 <= score <= 1:
+            raise ValueError("Invalid decision")
+        return {"shadow": choice, "shadow_probability": score, "shadow_model": model}
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError):
+        return {"shadow": "unavailable"}
