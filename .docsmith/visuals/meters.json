@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "visual_id": "meters",
+  "artifact_ids": [
+    "workspace-guide"
+  ],
+  "section": "Desktop workspace",
+  "reader_question": "Which readings refer to the host and which refer to each GPU?",
+  "workflow_step": "Open the sample project and inspect Desktop workspace",
+  "required_state": "Visible board header after two samples, including CPU and per-device activity.",
+  "focal_content": "Board progress and recent event beside CPU, GPU, memory and swap usage.",
+  "capture": {
+    "role": "operator",
+    "product_version": "Agent Inbox fe06314, Herdr Desktop 0.1.21",
+    "viewport": "2360x1000 (1264x76 header region)",
+    "theme": "DevTools Glass",
+    "locale": "C.UTF-8",
+    "seed_data": "Fictional parcel service and labeled terminal fixtures in an isolated Herdr Desktop home."
+  },
+  "annotation_needed": false,
+  "caption_intent": "Visible board header after two samples, including CPU and per-device activity.",
+  "alt_text_intent": "Board progress and recent event beside CPU, GPU, memory and swap usage.",
+  "sensitivity_risks": [
+    "Personal project names and terminal contents. Use only the temporary demo home."
+  ],
+  "revalidation_triggers": [
+    "Desktop layout, controls or displayed data change",
+    "Demo fixture changes"
+  ],
+  "source_path": "assets/herdr-app-meters.png",
+  "derivative_paths": [],
+  "status": "verified"
+}

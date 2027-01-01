@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "audit_id": "workspace",
+  "captured_at": "2027-01-01T16:48:49+00:00",
+  "scope": [
+    "Entry points and operating guides for the primary checkout"
+  ],
+  "sampled_artifacts": [
+    "README.md",
+    "skills/agent-inbox/INSTALL.md",
+    "skills/agent-inbox/herdr-app/RECIPE.md",
+    "skills/agent-inbox/references/economy.md",
+    "skills/agent-inbox/references/routing.md",
+    "skills/agent-inbox/references/setup-interview.md",
+    "skills/agent-inbox/references/watchdog.md",
+    "skills/agent-inbox/references/quiet-windows.md",
+    "docs/frontier-assistance.md"
+  ],
+  "reader_jobs": [
+    {
+      "job": "Try a board without signing in and follow its dependencies",
+      "audience": "developer",
+      "existing_artifacts": [
+        "README.md",
+        "skills/agent-inbox/INSTALL.md",
+        "skills/agent-inbox/herdr-app/RECIPE.md"
+      ],
+      "disposition": "Start in a disposable repository and separate graph details."
+    },
+    {
+      "job": "Select the correct worker policy and coordinate tests",
+      "audience": "overseer",
+      "existing_artifacts": [
+        "skills/agent-inbox/references/economy.md",
+        "skills/agent-inbox/references/routing.md",
+        "skills/agent-inbox/references/setup-interview.md",
+        "skills/agent-inbox/references/watchdog.md",
+        "skills/agent-inbox/references/quiet-windows.md",
+        "docs/frontier-assistance.md"
+      ],
+      "disposition": "Distinguish named lanes from automatic owner binding."
+    }
+  ],
+  "findings": [
+    {
+      "id": "finding-desktop",
+      "severity": "medium",
+      "affected_readers": [
+        "developer",
+        "overseer"
+      ],
+      "affected_artifacts": [
+        "README.md",
+        "skills/agent-inbox/INSTALL.md",
+        "skills/agent-inbox/herdr-app/RECIPE.md"
+      ],
+      "evidence": [
+        "The old board image predates Graph and the meters. The recipe describes a 58 px header."
+      ],
+      "finding": "The new controls cannot be located.",
+      "disposition": "revise"
+    },
+    {
+      "id": "finding-setup",
+      "severity": "high",
+      "affected_readers": [
+        "developer",
+        "overseer"
+      ],
+      "affected_artifacts": [
+        "README.md",
+        "skills/agent-inbox/INSTALL.md"
+      ],
+      "evidence": [
+        "The installer lists run and route but omits graph, lane and quiet."
+      ],
+      "finding": "Readers cannot find the new base commands.",
+      "disposition": "revise"
+    },
+    {
+      "id": "finding-routing",
+      "severity": "high",
+      "affected_readers": [
+        "developer",
+        "overseer"
+      ],
+      "affected_artifacts": [
+        "README.md",
+        "skills/agent-inbox/references/economy.md"
+      ],
+      "evidence": [
+        "The summary assumes every routed card gets a model brief. Context and worker policy are configurable."
+      ],
+      "finding": "Operators could expect preparation without enabling it.",
+      "disposition": "revise"
+    }
+  ],
+  "preserved_material": [
+    "Keep the standalone graph commands, source card fields and platform distinctions."
+  ],
+  "gap_ids": []
+}

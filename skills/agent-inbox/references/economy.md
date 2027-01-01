@@ -1,5 +1,12 @@
 # Pilot one worker
 
+This guide covers the single-checkout runner. If the project uses a managed
+worktree for each named worker, follow the [managed lane settings](setup-interview.md#require-local-preparation-before-waking-selected-workers)
+instead. The dispatcher can require a validated packet without adding the
+lane to `economy_workers`. Preserve the worktree's own claim and handback steps.
+
+## Preview a compact packet
+
 Use an existing primary checkout with the standard Bash helpers in
 `.agent-inbox/scripts/`, an automated gate mapped in `lanes.conf`, and one
 worker per lane. The setup wizard alone does not install the project gates.
@@ -18,8 +25,8 @@ Check that the packet contains the scope, acceptance checks, current feedback
 and applicable instructions. It omits report history and most board prose.
 Keep essential constraints on the card or in addressed notes. Read the original
 sources for missing context, conflicts, global freezes or a truncation warning.
-Use normal delivery instead for custom boards, separate worker worktrees,
-shared ownership or projects that require reading the whole board.
+Use the project’s own workflow when ownership is shared or the worker
+must read the whole board.
 
 Add one line to the project's `.agent-inbox/config`:
 
@@ -35,7 +42,7 @@ dispatcher and worker command on PATH. Remove conflicting old polling rules.
 
 ## Worker
 
-Read the event. Check its ID, lane, current assignment and any superseding
+Read the event. Verify its ID and lane. Check the current assignment and any superseding
 events before starting. Only run these commands on the assigned card.
 
 ```sh

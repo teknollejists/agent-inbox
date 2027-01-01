@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "artifact_id": "workspace-guide",
+  "reviewed_artifact": "README.md",
+  "review_mode": "procedure",
+  "reviewers": [
+    "Codex technical review",
+    "Independent reader agent",
+    "Operator screenshot review"
+  ],
+  "scores": {
+    "technical_accuracy": 96,
+    "reader_success": 98,
+    "procedural_completeness": 95,
+    "information_architecture": 93,
+    "audience_fit": 95,
+    "troubleshooting": 92,
+    "visual_instruction": 91,
+    "editorial_accessibility": 92
+  },
+  "hard_failures": [],
+  "reader_test": {
+    "completed": true,
+    "elapsed_minutes": 0.83,
+    "unexplained_terms": [],
+    "missing_inputs": [],
+    "backtracks": [],
+    "ui_mismatches": [],
+    "screenshot_findings": [
+      "Back appears after following a link. The initial Map correctly omits it."
+    ],
+    "controlled_failure_recovered": true,
+    "positive_check_passed": true,
+    "negative_check_passed": true
+  },
+  "notes": [
+    "The independent reader used the Bash quick start in a clean Linux home. Doctor had no warnings or errors. Both owners stayed unassigned and the chain ran from API-010 to UI-008.",
+    "Changing Depends to API-999 failed with exit 1. Restoring API-010 cleared the missing list and returned exit 0. The final example was rerun after wrapping the two long shell lines.",
+    "The reader noticed the base installer advertised a Herdr-only launcher. Next steps now depend on install mode. The Back control appears after the first graph traversal. The text now gives that sequence.",
+    "The operator approved all four original Parcel views for privacy and readability. The header close-up separates GPU activity from allocated memory. Wide images need the full-size links for terminal detail.",
+    "The local Markdown rendering showed the links, tables and captions. The renderer displayed Mermaid as source. The tutorial works without that diagram.",
+    "A follow-up independent launcher check took 27 seconds in a temporary Linux home. Auto chose tui in a terminal, gui for a desktop shortcut and tui for SSH. Overrides matched. Removing the private environment restored the classic terminal picker. Qt was also available system-wide.",
+    "Separate Qt and Textual tests used a fictional project. Single clicks selected a row, Enter activated it and canceling Stop left the project alone. Both actual launchers opened on an isolated Linux display with simulated Herdr commands. No workspace was started.",
+    "Follow-up platform checks passed all 13 launcher tests on Windows 11 Pro and Apple silicon macOS. Windows captures exposed a missing console border and clipped action text. The corrected legacy console and Windows Terminal were checked again. Both Qt builds showed all five demo rows at 1030 by 692. The Mac used offscreen Qt and an interactive pseudo-terminal. The Windows shortcut and command were deployed per user without running the full Windows installer."
+  ]
+}

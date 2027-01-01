@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "visual_id": "board",
+  "artifact_ids": [
+    "workspace-guide"
+  ],
+  "section": "Desktop workspace",
+  "reader_question": "Where do I find current cards while agents are working?",
+  "workflow_step": "Open the sample project and inspect Desktop workspace",
+  "required_state": "Board drawer open beside four named terminals with distinct cards and a pending review.",
+  "focal_content": "A four-lane example workspace with the Board drawer open and a review ready for the overseer.",
+  "capture": {
+    "role": "operator",
+    "product_version": "Agent Inbox fe06314, Herdr Desktop 0.1.21",
+    "viewport": "2360x1000",
+    "theme": "DevTools Glass",
+    "locale": "C.UTF-8",
+    "seed_data": "Fictional parcel service and labeled terminal fixtures in an isolated Herdr Desktop home."
+  },
+  "annotation_needed": false,
+  "caption_intent": "Board drawer open beside four named terminals with distinct cards and a pending review.",
+  "alt_text_intent": "A four-lane example workspace with the Board drawer open and a review ready for the overseer.",
+  "sensitivity_risks": [
+    "Personal project names and terminal contents. Use only the temporary demo home."
+  ],
+  "revalidation_triggers": [
+    "Desktop layout, controls or displayed data change",
+    "Demo fixture changes"
+  ],
+  "source_path": "assets/herdr-app-board-preview.png",
+  "derivative_paths": [],
+  "status": "verified"
+}

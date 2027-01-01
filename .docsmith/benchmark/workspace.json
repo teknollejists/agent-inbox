@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "workspace",
+  "captured_at": "2027-01-01T16:48:49+00:00",
+  "purpose": "Keep the board and example commands usable with images hidden.",
+  "target_artifact_classes": [
+    "tutorial",
+    "reference"
+  ],
+  "references": [
+    {
+      "id": "original",
+      "location": "https://github.com/teknollejists/agent-inbox/blob/fe06314/README.md",
+      "source_owner": "Agent Inbox",
+      "title": "Agent Inbox README",
+      "revision": "fe06314",
+      "artifact_class": "reference",
+      "audience": "developers",
+      "informs": [
+        "Terminology and examples",
+        "Visual hierarchy"
+      ],
+      "sampling_method": "Compared the opening board capture, graph options and install examples with the current commands."
+    }
+  ],
+  "citations": [
+    {
+      "id": "card-fields",
+      "reference_id": "original",
+      "locator": "Card graph, example metadata",
+      "observation": "A short Depends field connects a card to the graph commands."
+    }
+  ],
+  "adopted_patterns": [
+    {
+      "id": "verify-link",
+      "pattern": "Use matching card IDs throughout each example.",
+      "citation_ids": [
+        "card-fields"
+      ],
+      "reader_benefit": "A reader can predict the direction of the link before opening a view.",
+      "adaptation_rule": "Use a disposable pair of cards with one known prerequisite.",
+      "acceptance_check": "The reader can identify the first card from text alone."
+    }
+  ],
+  "rejected_patterns": [
+    {
+      "pattern": "List all command switches before setup.",
+      "reason": "A first-time reader needs a working board first."
+    }
+  ]
+}

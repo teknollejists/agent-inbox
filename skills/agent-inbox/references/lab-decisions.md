@@ -78,12 +78,11 @@ target, resource and hashes. No terminal transcript accompanies lab reviews.
    watchdog checks new requests during its normal sleep, typically within two
    seconds. The client waits up to three minutes. Fail closed on any error.
 5. Only a successful `delegated` result covers one immediate attempt within
-   90 seconds. Recheck intent digest, candidate, holds and target before acting.
+   90 seconds. Match the intent digest and candidate. Recheck the target and all holds.
    The response is consumed once. The lead remains responsible for matching
    the actual action and recording its outcome. Stop on changed scope, failed
    checks, veto, uncertainty, expired decision or mandatory approval.
 6. Review `.git/inbox-run/watchdog.jsonl` for the decision record. A denied
-   review locks the same operation, target and resource for 20 minutes. At
-   most two decisions per boundary and 24 per project per 20 minutes are
-   evaluated. Post-repair retries are limited to one. Existing tighter retry
+   review locks the same operation, target and resource for 20 minutes. In a 20-minute window the watchdog evaluates at most two decisions
+   for a given boundary. The project limit is 24 decisions in that window. Post-repair retries are limited to one. Existing tighter retry
    budgets still apply. `agent-inbox-lab off` revokes future decisions.

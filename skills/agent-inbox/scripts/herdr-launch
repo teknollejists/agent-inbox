@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A whiptail menu over your favorite Agent Inbox Herdr workspaces across one or
+# Auto-select the GUI or terminal picker, retaining the classic whiptail menu over your favorite Agent Inbox Herdr workspaces across one or
 # more scan folders. Supports BOTH Herdr Desktop App (GUI) and Herdr TUI
 # (terminal). Portable across Linux and macOS (stock Bash 3.2 & BSD find).
 
@@ -7,10 +7,14 @@ set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-launch"
-config="$config_dir/config.json"
+config="${HERDR_LAUNCH_CONFIG:-$config_dir/config.json}"
 script_path=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")
 script_dir="$(dirname "$script_path")"
-addon_root="$(cd "$script_dir/.." && pwd -P)"
+if [[ "${1:-}" != --classic-menu ]]; then
+  ui_python="${XDG_DATA_HOME:-$HOME/.local/share}/agent-inbox/launcher-env/bin/python"
+  [[ -x "$ui_python" ]] || ui_python=python3
+  exec "$ui_python" "$script_dir/inbox_launcher.py" "$@"
+fi
 launcher="$script_dir/herdr_project.py"
 init_py="$script_dir/inbox_init.py"
 
@@ -25,7 +29,7 @@ fi
 
 if [[ ! -f "$config" ]]; then
   default_root="${PROJECTS_ROOT:-$HOME/Documents/GitHub}"
-  mkdir -p "$config_dir" "$default_root"
+  mkdir -p "$(dirname "$config")" "$default_root"
   jq -n --arg root "$default_root" \
     '{projects_root: $root, projects_roots: [$root], favorites: [], resume_last: false, ui_mode: "ask"}' >"$config"
 fi
@@ -249,13 +253,19 @@ act_on() {
       stop   'Stop workspace & dispatcher' \
       back   'Back' 3>&1 1>&2 2>&3) || return 0
     case "$action" in
-      attach) launch_workspace "$repo" ;;
+      attach)
+        if [[ "$st" == "running (app)" ]]; then
+          python3 "$launcher" --focus --ui app "$repo"
+        else
+          exec python3 "$launcher" --focus --ui tui "$repo"
+        fi ;;
       graph|graph_tui)
         local graph_mode=--open
         [[ "$action" == graph_tui ]] && graph_mode=--tui
         python3 "$script_dir/inbox_graph.py" --repo "$repo" "$graph_mode" ||
           whiptail --msgbox "Could not open the project graph." 8 54 || true ;;
       stop)
+        whiptail --defaultno --yesno "Stop all workspace panes and dispatchers for $repo? Unfinished work may be lost." 10 66 || return 0
         local stop_result
         if stop_result=$(python3 "$launcher" --stop "$repo" 2>&1); then
           whiptail --msgbox "Stopped $(basename "$repo")" 8 50 || true
@@ -265,7 +275,11 @@ act_on() {
       *) return 0 ;;
     esac
   else
-    launch_workspace "$repo"
+    if [[ "$st" == unknown* ]]; then
+      whiptail --msgbox "Workspace status is unknown. Refresh before launching." 8 60 || true
+    else
+      launch_workspace "$repo"
+    fi
   fi
   return 0
 }

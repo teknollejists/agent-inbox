@@ -51,7 +51,7 @@ The watchdog never accepts dialogs, restarts agents, or changes card ownership.
   primary defaults to a second call to the same provider. A local primary
   requires an explicit frontier selection. No automatic provider fallback.
   Failure, malformed replies or missing evidence withhold the action.
-  Recheck the policy, pane identity, working status, holds and evidence before acting.
+  Recheck the policy and pane identity. Confirm the lane is still working and review current holds against the evidence.
 
 ## Lab decisions
 

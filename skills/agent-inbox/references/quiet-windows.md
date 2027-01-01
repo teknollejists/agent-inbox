@@ -51,8 +51,8 @@ the updated dispatcher on the next authorized launch. Joining never restarts it.
 ## Respond
 
 Check `agent-inbox-quiet status ID` before acting on any notice. Ignore old
-requests. For CPU, coordinate builds, benchmarks and test runners. For GPU,
-include local inference, preflight and background clients. Let in-flight work
+requests. For CPU, defer heavy builds and benchmarks. Check test runners too.
+For GPU, check local inference clients, including preflight and background jobs. Let in-flight work
 drain safely. Acknowledge only once the requested resources are quiet.
 
 - `agent-inbox-quiet ack ID` records the peer's agreement. The overseer manages

@@ -31,9 +31,9 @@ on the next dispatcher scan, including pending work. Ask about review-copy
 retention and verify the chosen modes with `agent-inbox-doctor`.
 
 For optional watchdog supervision ask which leads should receive idle review
-(`--idle-targets`, off by default). Ask about target panes, polling and
-scrollback limits, local steering, remote evidence sharing, maximum authority
-and the separate frontier interrupt reviewer. Never authorize local-only
+(`--idle-targets`, off by default). Choose the target panes and polling interval.
+Set a scrollback limit. Confirm local steering authority and remote evidence
+sharing separately. Name the frontier reviewer for interrupts. Never authorize local-only
 interrupts. Follow the watchdog section of the interview guide.
 
 When projects share a host, offer optional CPU/GPU quiet windows. Confirm

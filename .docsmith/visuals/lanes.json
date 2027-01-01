@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "visual_id": "lanes",
+  "artifact_ids": [
+    "workspace-guide"
+  ],
+  "section": "Desktop workspace",
+  "reader_question": "Where do I find the project name and worker status with the drawer closed?",
+  "workflow_step": "Open the sample project and inspect Desktop workspace",
+  "required_state": "Four lanes visible and the drawer closed.",
+  "focal_content": "Project name above its branch, with lane status in the sidebar and terminal headers.",
+  "capture": {
+    "role": "operator",
+    "product_version": "Agent Inbox fe06314, Herdr Desktop 0.1.21",
+    "viewport": "2360x1000",
+    "theme": "DevTools Glass",
+    "locale": "C.UTF-8",
+    "seed_data": "Fictional parcel service and labeled terminal fixtures in an isolated Herdr Desktop home."
+  },
+  "annotation_needed": false,
+  "caption_intent": "Four lanes visible and the drawer closed.",
+  "alt_text_intent": "Project name above its branch, with lane status in the sidebar and terminal headers.",
+  "sensitivity_risks": [
+    "Personal project names and terminal contents. Use only the temporary demo home."
+  ],
+  "revalidation_triggers": [
+    "Desktop layout, controls or displayed data change",
+    "Demo fixture changes"
+  ],
+  "source_path": "assets/herdr-app-preview.png",
+  "derivative_paths": [],
+  "status": "verified"
+}

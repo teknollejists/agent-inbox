@@ -670,6 +670,25 @@ def _app_do(app_bin: str, command: str, payload: dict) -> dict:
         return {}
 
 
+def focus_project(repo: Path, ui: str) -> str:
+    """Connect only. Never spawn a workspace, rewrite layout or replace a dispatcher."""
+    repo = repo.resolve()
+    if ui == "tui":
+        session = find_running_tui_session(repo)
+        if not session:
+            raise SystemExit("No active terminal session. Refresh the project list.")
+        subprocess.run([find_binary("herdr"), "session", "attach", session], check=True)
+        return session
+    app = find_binary("herdr-app")
+    space = _find_app_space(app, repo) if app and ui == "app" else ""
+    if not space:
+        raise SystemExit("No open Desktop space. Check for detached terminals before relaunching.")
+    result = _app_do(app, "space.select", {"id": space})
+    if result.get("error"):
+        raise SystemExit(str(result["error"]))
+    return "hc:" + session_name_for(repo)
+
+
 def launch_project_app(repo: Path, *, resume: bool = False, no_attach: bool = False) -> str:
     """Launch or focus <repo> inside Herdr Desktop App (`herdr-app` + `hc`) with DevTools Glass UI."""
     app_bin = find_binary("herdr-app")
@@ -684,6 +703,9 @@ def launch_project_app(repo: Path, *, resume: bool = False, no_attach: bool = Fa
     agents_md = repo / ".agent-inbox" / "AGENTS.md"
     if not agents_md.is_file():
         raise SystemExit(f"herdr_project: missing {agents_md} (run inbox_init.py first)")
+
+    if _find_app_space(app_bin, repo):
+        return focus_project(repo, "app")
 
     lanes = launch_lanes(repo)
     if not lanes:
@@ -731,8 +753,7 @@ def launch_project_app(repo: Path, *, resume: bool = False, no_attach: bool = Fa
 
     existing_space = _find_app_space(app_bin, repo)
     if existing_space:
-        _app_do(app_bin, "space.select", {"id": existing_space})
-        print(f"[herdr-project] focused existing Herdr Desktop App space '{repo.name}' ({existing_space})")
+        return focus_project(repo, "app")
     else:
         def _argv_for(cmd: str) -> list[str] | None:
             base = shlex.split(cmd) if " " in cmd else [cmd]
@@ -1081,6 +1102,26 @@ def stop_project(repo: Path) -> None:
         print(f"[herdr-project] no active Herdr session or space running for {repo.name}")
 
 
+def apply_launcher_settings(repo: Path) -> None:
+    """Scope optional operator defaults to new launches with a local profile."""
+    config = os.getenv("HERDR_LAUNCH_CONFIG")
+    local = repo / ".git/inbox-run"
+    if not config or not Path(config).is_file() or not any(
+        (local / name).is_file() for name in ("herdr-profile.json", "watchdog.json")
+    ):
+        return
+    data = json.loads(Path(config).read_text(encoding="utf-8-sig"))
+    if data.get("managed_events") is True:
+        os.environ["HERDR_AGENT_INBOX_EVENTS"] = "1"
+        os.environ["PATH"] = str(Path(__file__).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
+    extra = data.get("managed_reset_exempt", [])
+    if extra:
+        if not isinstance(extra, list) or not all(isinstance(k, str) and re.fullmatch(r"[a-z0-9._-]+", k) for k in extra):
+            raise SystemExit("Invalid managed_reset_exempt in launcher configuration")
+        default = os.getenv("HERDR_INBOX_RESET_EXEMPT") or "overseer,root,lead"
+        os.environ["HERDR_INBOX_RESET_EXEMPT"] = ",".join([*extra, default])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Start or stop a Herdr workspace (Desktop App GUI or Terminal TUI).")
     parser.add_argument("repo", nargs="?", default=".", help="Path to repository with .agent-inbox/AGENTS.md")
@@ -1088,11 +1129,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume", action="store_true", help="Pass --resume where supported")
     parser.add_argument("--no-attach", action="store_true", help="Start server and lanes without attaching")
     parser.add_argument("--no-hud", action="store_true", help="Omit the top Agent Inbox HUD bar (TUI mode)")
+    parser.add_argument("--focus", action="store_true", help="Focus/attach existing workspace only (specify --ui)")
     parser.add_argument("--stop", action="store_true", help="Stop the workspace session/space and its dispatcher")
     parser.add_argument("--status", action="store_true", help="Print live workspace status and exit")
     parser.add_argument("--install-app-layout", action="store_true", help="Install DevTools Glass layout/mods into HERDR_APP_HOME and exit")
     args = parser.parse_args(argv)
 
+    if args.focus:
+        if args.ui == "auto" or args.stop or args.install_app_layout or args.status:
+            parser.error("--focus requires --ui app or tui and no other operation")
+        focus_project(Path(args.repo), args.ui)
+        return 0
     if args.install_app_layout:
         dst = install_herdr_app_assets(activate_layout=True)
         print(f"[herdr-project] installed Agent Inbox DevTools Glass layout & mods -> {dst}")
@@ -1104,6 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
         stop_project(Path(args.repo))
         return 0
 
+    apply_launcher_settings(Path(args.repo))
     launch_project(Path(args.repo), ui=args.ui, resume=args.resume, no_attach=args.no_attach, no_hud=args.no_hud)
     return 0
 

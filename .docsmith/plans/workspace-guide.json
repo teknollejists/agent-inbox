@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "artifact_id": "workspace-guide",
+  "artifact_class": "tutorial",
+  "primary_audience": "developer",
+  "reader_job": "Create a first board and read a dependency.",
+  "prerequisite_knowledge": [
+    "Run shell commands and edit Markdown."
+  ],
+  "scope": [
+    "README.md and the Parcel walkthrough"
+  ],
+  "out_of_scope": [
+    "Provisioning inference servers",
+    "Testing paid accounts or running a production fleet"
+  ],
+  "evidence_packs": [
+    "workspace"
+  ],
+  "required_claim_ids": [
+    "claim-install",
+    "claim-setup",
+    "claim-links",
+    "claim-meters",
+    "claim-map",
+    "claim-lanes",
+    "claim-preflight",
+    "claim-routing",
+    "claim-runner",
+    "claim-quiet",
+    "claim-watch",
+    "claim-lab",
+    "claim-picker"
+  ],
+  "benchmark_pattern_ids": [
+    "verify-link"
+  ],
+  "reference_materials": [],
+  "visuals": [
+    "board",
+    "graph",
+    "lanes",
+    "meters"
+  ],
+  "verification": {
+    "mode": "procedure",
+    "clean_environment": true,
+    "positive_check": "Validate two cards and confirm API-010 precedes UI-008.",
+    "negative_check": "The validator must reject the missing API-999 reference.",
+    "controlled_failure": "Remove the erroneous dependency from API-010 and rerun validation."
+  }
+}

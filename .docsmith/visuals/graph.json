@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "visual_id": "graph",
+  "artifact_ids": [
+    "workspace-guide"
+  ],
+  "section": "Card graph",
+  "reader_question": "How can I see which related cards might move together?",
+  "workflow_step": "Open the sample project and inspect Card graph",
+  "required_state": "The Graph dialog shows the Map view with linked demo cards.",
+  "focal_content": "The Map view centers a delivery card and shows dependencies and related work.",
+  "capture": {
+    "role": "operator",
+    "product_version": "Agent Inbox fe06314, Herdr Desktop 0.1.21",
+    "viewport": "2360x1000",
+    "theme": "DevTools Glass",
+    "locale": "C.UTF-8",
+    "seed_data": "Fictional parcel service and labeled terminal fixtures in an isolated Herdr Desktop home."
+  },
+  "annotation_needed": false,
+  "caption_intent": "The Graph dialog shows the Map view with linked demo cards.",
+  "alt_text_intent": "The Map view centers a delivery card and shows dependencies and related work.",
+  "sensitivity_risks": [
+    "Personal project names and terminal contents. Use only the temporary demo home."
+  ],
+  "revalidation_triggers": [
+    "Desktop layout, controls or displayed data change",
+    "Demo fixture changes"
+  ],
+  "source_path": "assets/herdr-app-graph.png",
+  "derivative_paths": [],
+  "status": "verified"
+}

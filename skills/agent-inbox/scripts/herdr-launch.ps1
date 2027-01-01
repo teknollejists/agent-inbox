@@ -8,6 +8,7 @@
 #>
 [CmdletBinding()]
 param(
+  [switch]$Gui, [switch]$Tui, [switch]$Classic, [switch]$Desktop,
   [string]$ConfigPath = (Join-Path $env:APPDATA "herdr-launch\config.json")
 )
 
@@ -69,6 +70,17 @@ function Find-RealPython {
     } catch {}
   }
   return $null
+}
+
+if (-not $Classic) {
+  $python = Find-RealPython
+  if (-not $python) { throw "Python is required for the launcher." }
+  $launchArgs = @((Join-Path $PSScriptRoot "inbox_launcher.py"), "--config", $ConfigPath)
+  if ($Gui) { $launchArgs += "--gui" }
+  if ($Tui) { $launchArgs += "--tui" }
+  if ($Desktop) { $launchArgs += "--desktop" }
+  & $python @launchArgs
+  exit $LASTEXITCODE
 }
 
 function Find-HerdrApp {
@@ -298,6 +310,14 @@ function Open-Workspace($cfg, [string]$entry) {
       $agentsMd = Join-Path $repo ".agent-inbox\AGENTS.md"
       $initPy = Join-Path $PSScriptRoot "inbox_init.py"
       $pyExe = Find-RealPython
+      if ($state -match "^running \((app|tui)\)$") {
+        & $pyExe $herdrProjectPy --focus --ui $Matches[1] $repo
+        return
+      }
+      if ($state -like "unknown*") {
+        Write-Warning "Workspace status is unknown. Refresh before launching."
+        return
+      }
       if (-not (Test-Path $agentsMd) -and (Test-Path $initPy)) {
         $runInit = Read-Host "`n$name has no .agent-inbox/AGENTS.md yet. Run setup wizard now? (Y/n)"
         if ($runInit -notmatch "^(?i)n(o)?$") {
@@ -359,7 +379,9 @@ function Open-Workspace($cfg, [string]$entry) {
     1 {
       $pyExe = Find-RealPython
       if ($pyExe -and (Test-Path $herdrProjectPy)) {
-        & $pyExe $herdrProjectPy --stop $repo
+        if ((Read-Host "Stop all panes and dispatchers for $repo and risk losing unfinished work? (y/N)") -match "^y(es)?$") {
+          & $pyExe $herdrProjectPy --stop $repo
+        }
       }
       Write-Host "`nPress any key to continue..."
       [void][Console]::ReadKey($true)

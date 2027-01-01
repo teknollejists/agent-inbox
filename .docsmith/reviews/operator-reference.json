@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "artifact_id": "operator-reference",
+  "reviewed_artifact": "skills/agent-inbox/references/card-graph.md",
+  "review_mode": "procedure",
+  "reviewers": [
+    "Codex technical review",
+    "Independent reader agent",
+    "Operator screenshot review"
+  ],
+  "scores": {
+    "technical_accuracy": 95,
+    "reader_success": 95,
+    "procedural_completeness": 93,
+    "information_architecture": 92,
+    "audience_fit": 94,
+    "troubleshooting": 91,
+    "visual_instruction": 91,
+    "editorial_accessibility": 91
+  },
+  "hard_failures": [],
+  "reader_test": {
+    "completed": true,
+    "elapsed_minutes": 0.83,
+    "unexplained_terms": [],
+    "missing_inputs": [],
+    "backtracks": [],
+    "ui_mismatches": [],
+    "screenshot_findings": [
+      "Back appears after following a link. The initial Map correctly omits it."
+    ],
+    "controlled_failure_recovered": true,
+    "positive_check_passed": true,
+    "negative_check_passed": true
+  },
+  "notes": [
+    "In the same independent reader session, the summary, blockers and JSON views confirmed one dependency and one affected downstream card. The missing-ID test and recovery used the same board.",
+    "Using only the references, the reader found the managed local-context prerequisite and required lane setting. They correctly identified the held-event behavior and the unanimous quiet-window check and release requirement.",
+    "The clean-room test used the base toolchain only. Managed setup and live peer negotiation were comprehension checks. Isolated tests cover the dispatcher, quiet protocol and gate behavior.",
+    "The reader matched the graph labels to the example and distinguished the TUI status bar from Desktop meters. Long configuration tables benefit from the shorter setup links.",
+    "Reviewed installation, lane configuration and the operating references against the scripts. The assistance note separates shipped behavior from proposed scheduling. The original review used Linux without a paid provider session.",
+    "A follow-up independent launcher check took 27 seconds in a temporary Linux home. Auto chose tui in a terminal, gui for a desktop shortcut and tui for SSH. Overrides matched. Removing the private environment restored the classic terminal picker. Qt was also available system-wide.",
+    "Separate Qt and Textual tests used a fictional project. Single clicks selected a row, Enter activated it and canceling Stop left the project alone. Both actual launchers opened on an isolated Linux display with simulated Herdr commands. No workspace was started.",
+    "Follow-up platform checks passed all 13 launcher tests on Windows 11 Pro and Apple silicon macOS. Windows captures exposed a missing console border and clipped action text. The corrected legacy console and Windows Terminal were checked again. Both Qt builds showed all five demo rows at 1030 by 692. The Mac used offscreen Qt and an interactive pseudo-terminal. The Windows shortcut and command were deployed per user without running the full Windows installer."
+  ]
+}

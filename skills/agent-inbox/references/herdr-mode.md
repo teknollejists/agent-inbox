@@ -30,16 +30,37 @@ Load this reference **only** when `.agent-inbox/config` sets `mode=herdr` or `mo
 
 ## Two Herdr Interfaces (`--ui app` vs `--ui tui`)
 
-`herdr-project` and `herdr-launch` support both Herdr programs:
-- **Herdr Desktop App (`--ui app`, `herdr-app` + `hc`):** Installs the native `agent-inbox` DevTools Glass GPUI layout, theme, and 4 mods (`inbox-hud`, `inbox-sidebar`, `inbox-pane`, `inbox-board`) into `~/.config/herdr-app`, frames every lane in a rounded glass card with lane role & owned-card badges, provides an interactive Kanban + Mailbox drawer, and dispatches events via `hc` (`herdr-inbox-dispatch --backend hc`).
-- **Herdr TUI (`--ui tui`, `herdr`):** Runs inside any terminal emulator or over SSH with a top 4-row `agent-inbox-hud` status bar (Kitty Graphics Unicode Placeholders on Linux/macOS, 24-bit Truecolor quadrant fallback on Windows) and dispatches events via `herdr` (`herdr-inbox-dispatch --backend herdr`).
+Use `herdr-project --ui app .` for Desktop. Its five mods provide the
+host and board header, workspace sidebar, lane nameplates, board drawer
+and graph dialog. The project name appears above the branch in the sidebar.
+See [Desktop and host readings](../herdr-app/RECIPE.md) and the
+[graph guide](card-graph.md). The Desktop dispatcher uses `hc`.
+
+Use `herdr-project --ui tui .` for terminal sessions. The `agent-inbox-hud`
+pane shows board and dispatcher status. The TUI dispatcher uses `herdr`.
+Use the [graph shortcut](card-graph.md) or `agent-inbox-graph --tui`.
 
 ## Dispatcher & Context Management
 
 - `herdr-inbox-dispatch` watches `events/pending/` and delivers events when the target pane is `idle` or `done`.
+- For eligible workers, `card-assigned` with a different card ID triggers `/new` before the task prompt. Review runner compatibility and checkout `reset_exempt` settings first.
 - `HERDR_INBOX_RESET_EXEMPT`: comma- or space-separated lane IDs exempt from automatic `/new` and `/compact` (default: `overseer,root,lead`).
 - `HERDR_INBOX_COMPACT_PCT`: context % threshold triggering `/compact` before `changes-requested` / `work-request` (default: `60`).
+- When migrating an existing custom launcher, preserve its event and reset policy.
+  In [launcher settings](../INSTALL.md#choose-a-workspace), `managed_events`
+  set to `true` exports `HERDR_AGENT_INBOX_EVENTS=1` and puts the launcher's
+  helper directory first on `PATH`. An optional `managed_reset_exempt` array
+  adds lane names to the reset exemptions. Both settings apply only to new
+  launches with a checkout-local `herdr-profile.json` or `watchdog.json`
+  under `.git/inbox-run/`. They default to off and an empty list.
 - Use `herdr-inbox-prune` periodically to archive stale processed/pending events.
+
+Use `agent-inbox-lane` to inspect the next launch. Changes to runners take
+effect on a fresh launch. Managed worker [preparation settings](setup-interview.md#require-local-preparation-before-waking-selected-workers)
+apply on the next dispatcher scan. Check pending events before relaxing them.
+
+The optional [watchdog](watchdog.md) runs in a separate pane. Enrolled projects
+can use [quiet windows](quiet-windows.md) to defer worker deliveries during tests.
 
 ## Optional local coding teammate
 

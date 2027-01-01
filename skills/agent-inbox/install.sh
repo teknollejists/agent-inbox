@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installer for the unified agent-inbox skill package.
 # Supports progressive opt-in:
-#   --mode base      (default) skill + templates + agent-inbox-init/doctor only
+#   --mode base      (default) board, templates and local command-line tools
 #   --mode herdr     + event dispatcher, multi-pane scripts & Herdr UI (Desktop App GUI, Terminal TUI, or Both)
 #   --mode launcher  + desktop launcher .desktop / .command shortcut for herdr-launch
 #   --mode all       same as launcher
@@ -16,7 +16,8 @@ Options:
   --ui app|tui|both                Herdr interface: Desktop App GUI, Terminal TUI, or Both
   --skill-dir PATH                 Where to install the skill (default: ~/.agents/skills/agent-inbox)
   --bin-dir PATH                   Where to symlink helper scripts (default: ~/.local/bin)
-  --terminal CMD                   Terminal launcher command for .desktop (default: ghostty -e)
+  --terminal CMD                   Terminal command for interactive Linux tasks (auto-detected)
+  --launcher-deps                  Install Qt and Textual for the launcher in a private venv
   --launcher-name NAME             Desktop entry display name (default: Herdr Launcher)
   --init-repo PATH                 Immediately run agent-inbox-init in PATH after installing
   --non-interactive                Do not prompt
@@ -34,28 +35,7 @@ launcher_name="Herdr Launcher"
 init_repo=""
 non_interactive=0
 
-detect_terminal() {
-  local os
-  os=$(uname -s)
-  if [[ "$os" == "Darwin" ]]; then
-    if [[ -d "/Applications/Ghostty.app" ]]; then
-      printf 'open -a Ghostty'
-    elif [[ -d "/Applications/iTerm.app" ]]; then
-      printf 'open -a iTerm'
-    else
-      printf 'open -a Terminal'
-    fi
-    return 0
-  fi
-  for term in "ghostty -e" "kitty" "wezterm start --" "alacritty -e" "gnome-terminal --"; do
-    local bin=${term%% *}
-    if command -v "$bin" >/dev/null 2>&1; then
-      printf '%s' "$term"
-      return 0
-    fi
-  done
-  printf 'ghostty -e'
-}
+launcher_deps=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -64,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --skill-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; skill_dst="$2"; shift 2 ;;
     --bin-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; bin_dir="$2"; shift 2 ;;
     --terminal) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; terminal_exec="$2"; shift 2 ;;
+    --launcher-deps) launcher_deps=1; shift ;;
     --launcher-name) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; launcher_name="$2"; shift 2 ;;
     --init-repo) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; init_repo="$2"; shift 2 ;;
     --non-interactive) non_interactive=1; shift ;;
@@ -77,7 +58,7 @@ if [[ -z "$mode" ]]; then
     mode="base"
   else
     printf 'Choose install mode:\n'
-    printf '  1) base     — skill + templates + agent-inbox-init/doctor (default)\n'
+    printf '  1) base     — board, templates and local command-line tools (default)\n'
     printf '  2) herdr    — adds event dispatcher & multi-pane Herdr workspace support\n'
     printf '  3) launcher — adds desktop Launcher shortcut\n'
     read -r -p "Choice (1/2/3) [1]: " choice || true
@@ -101,7 +82,7 @@ if [[ "$mode" == "herdr" || "$mode" == "launcher" ]]; then
       ui_choice="both"
     else
       printf '\nWhich Herdr interface would you like to use?\n'
-      printf '  1) Desktop App (GUI — full DevTools Glass rounded cards, logo HUD, Kanban drawer) [Recommended]\n'
+      printf '  1) Desktop App (GUI with host meters, card graph and mailbox) [Recommended]\n'
       printf '  2) Terminal TUI (runs inside Ghostty / kitty / SSH terminal sessions)\n'
       printf '  3) Both        (install both and choose or switch anytime in the launcher)\n'
       read -r -p "Choice (1/2/3) [1]: " uic || true
@@ -120,6 +101,11 @@ fi
 
 export PATH="$bin_dir:$HOME/.local/bin:$PATH"
 
+if [[ "$mode" == launcher && "$launcher_deps" == 0 && "$non_interactive" == 0 ]]; then
+  read -r -p 'Install the graphical and terminal pickers in a private Python environment? (Y/n) ' answer || answer=n
+  case "$answer" in n|N|no|No|NO) ;; *) launcher_deps=1 ;; esac
+fi
+
 offer_missing_packages() {
   local os missing=() cmd pkg
   os=$(uname -s)
@@ -135,7 +121,7 @@ offer_missing_packages() {
     fi
     command -v jq >/dev/null 2>&1 || missing+=("jq")
   fi
-  if [[ "$mode" == "launcher" ]]; then
+  if [[ "$mode" == "launcher" && "$launcher_deps" == 0 ]]; then
     command -v whiptail >/dev/null 2>&1 || missing+=("whiptail")
   fi
   [[ ${#missing[@]} -eq 0 ]] && return 0
@@ -219,7 +205,7 @@ if [[ "$mode" == "herdr" || "$mode" == "launcher" ]]; then
 
   # Save UI mode preference for herdr-launch
   if command -v python3 >/dev/null 2>&1 && [[ -n "$ui_choice" ]]; then
-    python3 - "$ui_choice" <<'PY'
+    python3 - "$ui_choice" "$terminal_exec" <<'PY'
 import json, os, sys
 from pathlib import Path
 ui = sys.argv[1]
@@ -230,10 +216,10 @@ cfg_file = cfg_dir / "config.json"
 default_root = os.environ.get("PROJECTS_ROOT") or str(Path.home() / "Documents" / "GitHub")
 data = {"projects_root": default_root, "projects_roots": [default_root], "favorites": [], "resume_last": False}
 if cfg_file.is_file():
-    try:
-        data.update(json.loads(cfg_file.read_text(encoding="utf-8")))
-    except Exception:
-        pass
+    data.update(json.loads(cfg_file.read_text(encoding="utf-8-sig")))
+if sys.argv[2]:
+    data["terminal_exec"] = sys.argv[2]
+data.setdefault("launcher_mode", "auto")
 data["ui_mode"] = saved_ui
 cfg_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
@@ -242,15 +228,14 @@ fi
 
 if [[ "$mode" == "launcher" ]]; then
   ln -sf "$skill_dst/scripts/herdr-launch" "$bin_dir/herdr-launch"
-  [[ -n "$terminal_exec" ]] || terminal_exec=$(detect_terminal)
+  if (( launcher_deps )); then
+    python3 "$skill_dst/scripts/inbox_launcher.py" --install-ui
+  fi
   if [[ "$(uname -s)" == "Darwin" ]]; then
     desktop_dir="$HOME/Desktop"
     mkdir -p "$desktop_dir"
     cmd_file="$desktop_dir/${launcher_name}.command"
-    cat > "$cmd_file" <<EOF
-#!/usr/bin/env bash
-exec "$bin_dir/herdr-launch"
-EOF
+    printf '#!/usr/bin/env bash\nexec %q --desktop\n' "$bin_dir/herdr-launch" > "$cmd_file"
     chmod +x "$cmd_file"
     printf '[install] macOS launcher -> %s\n' "$cmd_file"
   else
@@ -258,22 +243,25 @@ EOF
     mkdir -p "$desktop_dir"
     desktop_file="$desktop_dir/herdr-launcher.desktop"
     python3 - "$skill_dst/assets/Herdr-Launcher.desktop.template" "$desktop_file" \
-      "$launcher_name" "$skill_dst/assets/agent-inbox-icon.png" "$terminal_exec" "$bin_dir/herdr-launch" <<'PY'
+      "$launcher_name" "$skill_dst/assets/agent-inbox-icon.png" "$bin_dir/herdr-launch" <<'PY'
 from pathlib import Path
 import sys
-src, dst, name, icon, term, launch = sys.argv[1:]
+src, dst, name, icon, launch = sys.argv[1:]
+launch = launch.replace("%", "%%")
+for special in ('\\', '"', '$', chr(96)):
+    launch = launch.replace(special, '\\' + special)
+launch = launch.replace('\\', '\\\\')
 text = Path(src).read_text()
 text = (text
     .replace("{{LAUNCHER_NAME}}", name)
     .replace("{{ICON_PATH}}", icon)
-    .replace("{{TERMINAL_EXEC}}", term)
     .replace("{{HERDR_LAUNCH_PATH}}", launch))
 Path(dst).write_text(text)
 PY
     chmod +x "$desktop_file"
-    printf '[install] desktop launcher (%s) -> %s\n' "$terminal_exec" "$desktop_file"
+    printf '[install] desktop launcher -> %s\n' "$desktop_file"
   fi
-  command -v whiptail >/dev/null 2>&1 || printf '[warn] herdr-launch requires whiptail (Linux: install whiptail/newt; macOS: brew install newt)\n'
+  printf '[install] check the picker with herdr-launch --print-mode\n'
 fi
 
 if [[ -n "$init_repo" ]]; then
@@ -285,5 +273,11 @@ fi
 printf '\nDone! Next steps:\n'
 printf '  - Guided setup:    agent-inbox-setup codex (or claude, gemini, cursor, print)\n'
 printf '  - Inside any repo: agent-inbox-init\n'
-printf '  - Open workspace:  herdr-project [--ui app|tui] <repo>  (or herdr-launch)\n'
 printf '  - Verify setup:    agent-inbox-doctor\n'
+printf '  - Check links:     agent-inbox-graph --validate\n'
+if [[ "$mode" != "base" ]]; then
+  printf '  - Open workspace:  herdr-project [--ui app|tui] <repo>\n'
+fi
+if [[ "$mode" == "launcher" ]]; then
+  printf '  - Pick a project:  herdr-launch\n'
+fi

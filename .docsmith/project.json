@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "product": {
+    "name": "Agent Inbox",
+    "repository_root": "."
+  },
+  "documentation": {
+    "source_roots": [
+      "README.md",
+      "CONTRIBUTING.md",
+      "AGENTS.md",
+      "RECOMMENDED-SKILLS.md",
+      "skills/agent-inbox",
+      "skills/agent-inbox-setup",
+      "docs"
+    ],
+    "output_root": "docs",
+    "audiences": [
+      "Developers",
+      "Overseers",
+      "Maintainers"
+    ],
+    "terminology_file": null,
+    "reference_materials": []
+  },
+  "evidence": {
+    "source_roots": [
+      "skills/agent-inbox/scripts",
+      "skills/agent-inbox/herdr-app",
+      "skills/agent-inbox/templates"
+    ],
+    "api_specs": [],
+    "test_roots": [
+      "skills/agent-inbox/tests"
+    ]
+  },
+  "browser": {
+    "base_url": null,
+    "roles": [],
+    "workflow_roots": []
+  },
+  "publishing": {
+    "formats": [
+      "markdown"
+    ],
+    "commands": [
+      "git push origin main"
+    ]
+  },
+  "verification": {
+    "commands": [
+      "python3 tools/check_docs.py",
+      "python3 -B -m unittest discover -s skills/agent-inbox/tests",
+      "node --test skills/agent-inbox/tests/*.test.cjs",
+      "python3 -B -m unittest discover -s tools",
+      "python3 -B -m unittest discover -s skills/docsmith/tests"
+    ]
+  }
+}

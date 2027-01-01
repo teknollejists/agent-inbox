@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "feature_id": "workspace",
+  "captured_at": "2027-01-01T19:51:35+00:00",
+  "product_version": "fe06314",
+  "sources": [
+    {
+      "id": "src-install",
+      "kind": "implementation",
+      "location": "skills/agent-inbox/install.sh",
+      "locator": "Base links",
+      "observed": "Base links include graph, doctor and init."
+    },
+    {
+      "id": "src-setup",
+      "kind": "implementation",
+      "location": "skills/agent-inbox/scripts/inbox_init.py",
+      "locator": "initialize and interview",
+      "observed": "Initialization prepares board files. A guided interview is optional."
+    },
+    {
+      "id": "src-links",
+      "kind": "implementation",
+      "location": "skills/agent-inbox/scripts/inbox_graph.py",
+      "locator": "--validate and --view critical",
+      "observed": "The demo yielded API-010 before UI-008 and identified missing API-999."
+    },
+    {
+      "id": "src-meters",
+      "kind": "implementation",
+      "location": "skills/agent-inbox/herdr-app/mods/inbox-hud/usage.py",
+      "locator": "platform counters",
+      "observed": "The Desktop sampler reports host activity with platform-specific fallback readings."
+    },
+    {
+      "id": "src-map",
+      "kind": "observed-ui",
+      "location": "assets/herdr-app-graph.png",
+      "locator": "Map",
+      "observed": "The sample centers API-014 with its prerequisites and related work."
+    },
+    {
+      "id": "src-lanes",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_lane.py",
+      "locator": "preprocessing settings",
+      "observed": "Preparation can follow a lane independently of the selected runner."
+    },
+    {
+      "id": "src-preflight",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_preflight.py",
+      "locator": "required packets",
+      "observed": "Required delivery waits for local validation. Review copies live in the Git directory."
+    },
+    {
+      "id": "src-routing",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_router.py",
+      "locator": "worker and context selection",
+      "observed": "Routing and context modes are separate choices."
+    },
+    {
+      "id": "src-runner",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_inbox_run.py",
+      "locator": "worker lifecycle",
+      "observed": "A single-checkout worker uses project gates before handback."
+    },
+    {
+      "id": "src-quiet",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_quiet.py",
+      "locator": "requests and responses",
+      "observed": "Overseers can coordinate time-limited host use through explicit acknowledgments."
+    },
+    {
+      "id": "src-watch",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_watchdog.py",
+      "locator": "escalation",
+      "observed": "A watchdog interrupt requires frontier concurrence."
+    },
+    {
+      "id": "src-lab",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_lab.py",
+      "locator": "scope",
+      "observed": "Delegated decisions are limited to configured lab actions."
+    },
+    {
+      "id": "src-picker",
+      "kind": "implementation",
+      "location": "skills/agent-inbox/scripts/inbox_launcher.py",
+      "locator": "main, choose_mode and --print-mode",
+      "observed": "Desktop shortcuts request the graphical picker. Interactive terminals and SSH select the terminal picker in automatic mode."
+    },
+    {
+      "id": "src-picker-check",
+      "kind": "test",
+      "location": "skills/agent-inbox/tests/test_launcher.py",
+      "locator": "LaunchTests and PickerTests",
+      "observed": "Picker and workspace preferences are independent. Previewing a project does not launch it. A stale focus action fails without creating a replacement."
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-install",
+      "text": "Base links include graph, doctor and init.",
+      "status": "verified",
+      "source_ids": [
+        "src-install"
+      ]
+    },
+    {
+      "id": "claim-setup",
+      "text": "Initialization prepares board files. A guided interview is optional.",
+      "status": "verified",
+      "source_ids": [
+        "src-setup"
+      ]
+    },
+    {
+      "id": "claim-links",
+      "text": "The demo yielded API-010 before UI-008 and identified missing API-999.",
+      "status": "verified",
+      "source_ids": [
+        "src-links"
+      ]
+    },
+    {
+      "id": "claim-meters",
+      "text": "The Desktop sampler reports host activity with platform-specific fallback readings.",
+      "status": "verified",
+      "source_ids": [
+        "src-meters"
+      ]
+    },
+    {
+      "id": "claim-map",
+      "text": "The sample centers API-014 with its prerequisites and related work.",
+      "status": "verified",
+      "source_ids": [
+        "src-map"
+      ]
+    },
+    {
+      "id": "claim-lanes",
+      "text": "Preparation can follow a lane independently of the selected runner.",
+      "status": "verified",
+      "source_ids": [
+        "src-lanes"
+      ]
+    },
+    {
+      "id": "claim-preflight",
+      "text": "Required delivery waits for local validation. Review copies live in the Git directory.",
+      "status": "verified",
+      "source_ids": [
+        "src-preflight"
+      ]
+    },
+    {
+      "id": "claim-routing",
+      "text": "Routing and context modes are separate choices.",
+      "status": "verified",
+      "source_ids": [
+        "src-routing"
+      ]
+    },
+    {
+      "id": "claim-runner",
+      "text": "A single-checkout worker uses project gates before handback.",
+      "status": "verified",
+      "source_ids": [
+        "src-runner"
+      ]
+    },
+    {
+      "id": "claim-quiet",
+      "text": "Overseers can coordinate time-limited host use through explicit acknowledgments.",
+      "status": "verified",
+      "source_ids": [
+        "src-quiet"
+      ]
+    },
+    {
+      "id": "claim-watch",
+      "text": "A watchdog interrupt requires frontier concurrence.",
+      "status": "verified",
+      "source_ids": [
+        "src-watch"
+      ]
+    },
+    {
+      "id": "claim-lab",
+      "text": "Delegated decisions are limited to configured lab actions.",
+      "status": "verified",
+      "source_ids": [
+        "src-lab"
+      ]
+    },
+    {
+      "id": "claim-picker",
+      "text": "Automatic picker selection follows the entry point. Focusing an existing workspace leaves the dispatcher in place.",
+      "status": "verified",
+      "source_ids": [
+        "src-picker",
+        "src-picker-check"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "try-board",
+      "role": "developer",
+      "preconditions": [
+        "Clean Linux home with Bash, Git, Python 3 and a source checkout."
+      ],
+      "steps": [
+        "Install base and initialize an empty repository.",
+        "Check the board and write the two cards.",
+        "Inspect the chain and introduce a missing ID."
+      ],
+      "positive_check": "Validate two cards and confirm API-010 precedes UI-008.",
+      "negative_check": "The validator must reject the missing API-999 reference.",
+      "rollback": "Remove the erroneous dependency from API-010 and rerun validation.",
+      "verification": {
+        "status": "live-verified",
+        "source_ids": [
+          "src-install",
+          "src-setup",
+          "src-links"
+        ],
+        "boundary": "Temporary Linux home. No agent, external repository or inference service required."
+      }
+    },
+    {
+      "id": "pick-workspace",
+      "role": "developer",
+      "preconditions": [
+        "Launcher mode with optional dependencies, a display and a terminal."
+      ],
+      "steps": [
+        "Check the default picker from a terminal.",
+        "Check the desktop shortcut behavior and simulate SSH with display forwarding."
+      ],
+      "positive_check": "Expect tui from a terminal and gui with --desktop in Auto mode.",
+      "negative_check": "Without Textual, the terminal falls back to classic.",
+      "rollback": "Restore the private launcher environment and verify the terminal picker again.",
+      "verification": {
+        "status": "live-verified",
+        "source_ids": [
+          "src-picker",
+          "src-picker-check"
+        ],
+        "boundary": "Linux virtual display with simulated Herdr inventory. Windows 11 Pro desktop shortcut and terminal hosts with two existing sample projects and a separate demo. Apple silicon Mac with a temporary home, a real terminal and offscreen Qt. No Mac desktop login or Herdr installation. No live agent launches."
+      }
+    }
+  ],
+  "gaps": []
+}

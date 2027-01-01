@@ -5,7 +5,7 @@
   Supports progressive opt-in:
     -Mode base      (default) installs skill + templates
     -Mode herdr     + lets user pick Herdr Desktop App (GUI), Herdr TUI (Terminal), or Both, configures PATH, installs DevTools Glass GUI layout/mods, and offers CLI agent installs
-    -Mode launcher  + creates a Desktop shortcut for herdr-launch.ps1
+    -Mode launcher  + creates a Desktop shortcut for herdr-launch. Use -LauncherDeps to install both pickers.
 #>
 [CmdletBinding()]
 param(
@@ -14,6 +14,7 @@ param(
   [ValidateSet("", "app", "tui", "both")]
   [string]$Ui = "",
   [string]$SkillDir = (Join-Path $env:USERPROFILE ".agents\skills\agent-inbox"),
+  [switch]$LauncherDeps,
   [string]$LauncherName = "Herdr Launcher"
 )
 
@@ -143,6 +144,7 @@ if ($pyShimExe) {
     $pyTools["herdr-inbox-prune"]    = "inbox_prune.py"
     $pyTools["herdr-project"]        = "herdr_project.py"
   }
+  if ($Mode -eq "launcher") { $pyTools["herdr-launch"] = "inbox_launcher.py" }
   foreach ($kv in $pyTools.GetEnumerator()) {
     $shimPath = Join-Path $localBin "$($kv.Key).cmd"
     $targetPy = Join-Path $DstReal "scripts\$($kv.Value)"
@@ -187,6 +189,7 @@ if ($Mode -in @("herdr", "launcher")) {
       projects_roots = @($defaultRoot)
       favorites      = @()
       resume_last    = $false
+      launcher_mode  = "auto"
       ui_mode        = $savedUi
     }
   }
@@ -266,7 +269,12 @@ if ($Mode -in @("herdr", "launcher")) {
 }
 
 if ($Mode -eq "launcher") {
-  $launchScript = Join-Path $SkillDir "scripts\herdr-launch.ps1"
+  if (-not $pyExe) { throw "Python is required for the launcher." }
+  $launchScript = Join-Path $DstReal "scripts\inbox_launcher.py"
+  if ($LauncherDeps -or ((Read-Host "Install both pickers in a private Python environment? (Y/n)") -notmatch "^n")) {
+    & $pyExe $launchScript --install-ui
+    if ($LASTEXITCODE -ne 0) { throw "Launcher dependency installation failed." }
+  }
   $desktop = [Environment]::GetFolderPath("Desktop")
   if ([string]::IsNullOrWhiteSpace($desktop)) {
     $desktop = Join-Path $env:USERPROFILE "Desktop"
@@ -276,17 +284,10 @@ if ($Mode -eq "launcher") {
 
   $shell = New-Object -ComObject WScript.Shell
   $sc = $shell.CreateShortcut($shortcutPath)
-  $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
-  $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
-  $psExe = if ($pwsh) { $pwsh.Source } else { "powershell.exe" }
-
-  if ($wt) {
-    $sc.TargetPath = $wt.Source
-    $sc.Arguments = "`"$psExe`" -ExecutionPolicy Bypass -File `"$launchScript`""
-  } else {
-    $sc.TargetPath = $psExe
-    $sc.Arguments = "-ExecutionPolicy Bypass -File `"$launchScript`""
-  }
+  $pythonPath = (& $pyExe -c "import sys; print(sys.executable)").Trim()
+  $pythonWindow = Join-Path (Split-Path -Parent $pythonPath) "pythonw.exe"
+  $sc.TargetPath = if (Test-Path $pythonWindow) { $pythonWindow } else { $pythonPath }
+  $sc.Arguments = "`"$launchScript`" --desktop"
   $ico = Join-Path $SkillDir "assets\agent-inbox.ico"
   if (Test-Path $ico) { $sc.IconLocation = $ico }
   $sc.Description = "Pick a favorite project and open its Agent Inbox Herdr workspace"
@@ -295,4 +296,4 @@ if ($Mode -eq "launcher") {
 }
 
 Write-Host "`nDone! Run inside any repo: python `"$SkillDir\scripts\inbox_init.py`""
-Write-Host "Or launch the Workspace Launcher: powershell -File `"$SkillDir\scripts\herdr-launch.ps1`""
+if ($Mode -eq "launcher") { Write-Host "Run herdr-launch or use the desktop shortcut." }

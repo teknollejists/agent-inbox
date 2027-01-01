@@ -3,8 +3,10 @@
 Use this on a new project or at a quiet handoff. No background scheduler,
 global agent hooks, proxy, or separate Markdown knowledge base is required.
 Only prefixes present in `.agent-inbox/router.json` participate. Use one
-primary checkout and one dispatcher. Workers in separate worktrees cannot
-share the local routing ledger.
+primary checkout and one dispatcher. For named owners working in separate worktrees, use
+[advisory routing](setup-interview.md#advisory-routing-for-managed-worktrees).
+Keep the existing assignment protocol. Required preparation on those boards
+can hold delivery when the local helper fails.
 
 ## Frontier implementation with optional assistance
 
@@ -86,7 +88,7 @@ disable. Leave this feature off for a strictly model-free packet.
    directories without trailing slashes. Each prefix delegates exact files to
    one of its two workers for the life of that assignment. Keep roots disjoint
    from independently managed lanes. See
-   [the multi-lane example](../templates/router.json.example) for all switches.
+   [the multi-lane example](../templates/router.json.example) for a hybrid configuration.
    An available frontier lane can use Codex, Cursor, Claude or another backend.
 
    ```json
@@ -140,7 +142,7 @@ agent-inbox-route --set-mode hybrid
 ```
 
 The first command lists candidates without inference. The second previews
-a local brief. It updates derived caches and costs one local request.
+the selected context. It may update caches and call a configured helper.
 The third prepares fresh context, binds the owner in the card and writes the
 event. For a one-pass batch use `agent-inbox-route --ready --send` instead,
 after reviewing eligible work. When a paid frontier worker runs out of quota,
@@ -149,7 +151,13 @@ run `agent-inbox-route --set-mode local` (or set `local_only=yes` in
 cards to your local worker without losing saved `"frontier"` lane definitions;
 add the frontier worker to `SUSPENDED-RECIPIENTS` (or set `Active: no` in
 `AGENTS.md`) while paused, then run `agent-inbox-route --set-mode hybrid` when
-quota resets. Revisions precede fresh cards, then priority
+quota resets. Local mode requires a local worker for every prefix. Hybrid mode
+requires both workers on every prefix and removes project and lane
+`implementation` and `local_only` overrides from `router.json`. Review the
+diff and any environment overrides before sending more work. Restore holds
+separately with operator authorization.
+
+Revisions precede fresh cards, then priority
 and ID. Busy workers and conflicting files are skipped. A preview does not
 reserve capacity. Invoke a new pass when work becomes ready.
 
@@ -164,7 +172,7 @@ commits the bound owner with the card. Review remains independent.
 ## Selection and recovery
 
 - An explicit owner pins either configured worker. Revisions keep that owner.
-  An auto card with risk keywords, more than three files or medium or greater
+  In hybrid mode an auto card with risk keywords, more than three files or medium or greater
   complexity goes to the frontier lane. Small, low and trivial cards and
   recognizable routine work such as documentation or unit tests go local.
   Ambiguous cases go to the configured frontier lane. Review the preview for
@@ -224,7 +232,10 @@ owner IDs on remaining non-routed cards.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `overseer` | *(required)* | Canonical lane ID of the reviewing overseer (for example `"lead"`). |
-| `lanes.<PREFIX>.local` | *(required)* | Canonical lane ID of the offline local `omp-thinkingcap` worker. |
+| `implementation` | `auto` | Set `frontier` explicitly if there is no local worker. A lane can override this choice. |
+| `context` | `local` with a local worker, otherwise `card` | Choose `card`, `graph` or `local` per project or lane. |
+| `require_frontier_allowance` | `false` | Require a remaining assignment or revision slot for routed frontier dispatch. |
+| `lanes.<PREFIX>.local` | unset | Offline `omp-thinkingcap` worker ID. Required for automatic selection or local-only work. |
 | `lanes.<PREFIX>.frontier` | `null` | Optional canonical lane ID of the frontier worker (`codex`, `cursor`, `claude`). Omit for all-local lanes. |
 | `lanes.<PREFIX>.roots` | *(required)* | Non-empty list of repo-relative directories owned by `<PREFIX>` (no trailing slash). |
 | `lanes.<PREFIX>.filter` | `""` | Optional RTK filter profile (for example `"pytest"`) applied to completed failed gate logs. |

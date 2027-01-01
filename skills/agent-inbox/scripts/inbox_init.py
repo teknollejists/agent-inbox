@@ -41,6 +41,8 @@ def detect_cli_agents() -> list[str]:
 
 
 def herdr_launch_config_path() -> Path:
+    if os.getenv("HERDR_LAUNCH_CONFIG"):
+        return Path(os.environ["HERDR_LAUNCH_CONFIG"])
     if os.name == "nt" and os.environ.get("APPDATA"):
         return Path(os.environ["APPDATA"]) / "herdr-launch" / "config.json"
     base = Path(os.environ["XDG_CONFIG_HOME"]) if os.environ.get("XDG_CONFIG_HOME") else Path.home() / ".config"
@@ -127,7 +129,7 @@ def init_repo(
             print("\nSelect coordination mode:")
             print("  1) base     — file-based task board + policies only (no herdr needed)")
             print("  2) herdr    — adds event dispatcher + multi-pane agent scripts")
-            print("  3) launcher — herdr + registers this repo in the desktop Launcher TUI")
+            print("  3) launcher — herdr + adds this repo to the shared launcher favorites")
             choice = ask("Choice (1/2/3)", "1")
             mode = {"2": "herdr", "herdr": "herdr", "3": "launcher", "launcher": "launcher"}.get(choice.lower(), "base")
     if mode not in ("base", "herdr", "launcher"):

@@ -1,0 +1,18 @@
+{
+  "product": "f755479aa58a456a6c8da4e86be5581a309248cad0d48d89fea02899a8efe0fe",
+  "guides": "9bd03990f76bad552d50adf31dc25136f96c3e346b2ff427e706f6cf2bc79960",
+  "desktop": {
+    "inputs": "b8dc755b7406a3015de5d198dbbdad034eb4175cbb4abaef74679693b126fc76",
+    "images": {
+      "herdr-app-board-preview.png": "c51b6a3cff808993d9ca523a299b5c3c4354105dd863a285824c5e2835d7521c",
+      "herdr-app-preview.png": "a26ca434b476c078705ef769cf84e9777cb55ae83f9d51109269d3e224375bc9",
+      "herdr-app-meters.png": "ace4197acb6360c250596e51d5eb0a739ab5722bfada8206a72fbf0a4fc5f413",
+      "herdr-app-graph.png": "8358c7ed495f791d1f4a552f667fca0c596ff4efa57a5deb66e7eb5b0810c5c0"
+    }
+  },
+  "terminal": {
+    "inputs": "e94ab81f6dc6ffa25ccb7a0a558b53095477dff5d9f3b25b9922c44c93929889",
+    "image": "780d4c7b4676a87e461769fb96df3748c5958e2baf7a2c2a5d9bfaa6b8ba1832"
+  },
+  "review": "Checked launcher selection and recovery instructions against Linux, Windows 11 and Apple silicon tests. Reviewed the operator guides, pre-commit workflow and approved Parcel desktop views. The terminal HUD is unchanged."
+}
